@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Settings end with two links, *Report a problem* and *Suggest a feature*. They open the GitHub issue form with the plugin version, Obsidian version and system filled in; nothing from your vault or settings is sent.
+
 ## 1.9.0
 
 - **Twelve AI providers built in, one key for every plugin.** OpenAI, Anthropic and Gemini come first, then DeepSeek, OpenRouter, Qwen, Kimi, Zhipu, SiliconFlow, Ollama, LM Studio, Claude Code and Codex on this computer, and any OpenAI-compatible server. The key is picked from Obsidian's Keychain under a shared name, so a key saved once serves every plugin. **Check** lists the models it can use; the model menu puts recommended picks first. The default is OpenAI `gpt-6-luna`.

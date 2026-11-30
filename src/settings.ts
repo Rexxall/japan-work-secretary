@@ -1,4 +1,5 @@
-import { App, PluginSettingTab, Setting, SettingDefinitionItem, SettingGroupItem, SettingPage } from 'obsidian';
+import { App, Platform, PluginSettingTab, Setting, SettingDefinitionItem, SettingGroupItem, SettingPage, apiVersion } from 'obsidian';
+import { feedbackUrl, platformName, type FeedbackKind } from './feedback';
 import { moment } from './time';
 import { aiLang } from './ai/kit';
 import { DEFAULT_AI } from './ai/migrate';
@@ -288,8 +289,27 @@ export class JapanWorkSecretarySettingTab extends PluginSettingTab {
 					{ name: tr('Rest day work rate', '休日劳动倍率'), desc: tr('The legal minimum is 1.35.', '法定最低 1.35。'), control: { type: 'number', key: 'restDayWorkRate', min: 1, step: 0.01 } },
 					{ name: tr('Paid leave balance', '剩余带薪假'), desc: tr('Days of paid leave (有給休暇) you have left.', '还剩几天带薪假（有給休暇）。'), control: { type: 'number', key: 'paidLeaveBalance', min: 0, step: 0.5 } }
 				]
+			},
+			{
+				name: tr('Feedback', '反馈'),
+				aliases: ['feedback', 'bug', 'issue', '问题', '建议'],
+				render: setting => this.renderFeedback(setting)
 			}
 		];
+	}
+
+	/** The last row: report a problem or suggest a feature on GitHub, with only the three versions in the link. */
+	private renderFeedback(setting: Setting): void {
+		const row = setting.settingEl;
+		row.empty();
+		row.addClass('jws-feedback');
+		const env = { pluginVersion: this.plugin.manifest.version, obsidianVersion: apiVersion, os: platformName(Platform) };
+		const link = (label: string, kind: FeedbackKind) => {
+			const button = row.createEl('button', { text: label, cls: 'jws-feedback-link', attr: { type: 'button' } });
+			button.addEventListener('click', () => { window.open(feedbackUrl('Rexxall/japan-work-secretary', kind, env)); });
+		};
+		link(tr('Report a problem', '报告问题'), 'bug');
+		link(tr('Suggest a feature', '功能建议'), 'feature');
 	}
 
 	getControlValue(key: string): unknown {
