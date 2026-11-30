@@ -9,7 +9,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
-  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Japan Work Secretary: this week has 27 of 28 hours; adding a 2-hour shift warns that it would make 29 h before saving; a 1-hour shift fits at exactly 28 h with 0 h left.">
+  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Japan Work Secretary: the busiest 7 days hold 27 of 28 hours; a 2-hour shift is flagged as 29 hours before it is saved; a 1-hour shift fits at exactly 28 hours.">
 </picture>
 
 ## Start in three steps
