@@ -24,6 +24,12 @@ Want to look first? Click **Load a sample week** on the empty dashboard.
 
 Something not working? [Copy a fix-it prompt](docs/troubleshooting.md) for your AI assistant.
 
+## Use it from your AI agent
+
+[`skills/japan-work-secretary/`](skills/japan-work-secretary/) contains instructions for using this plugin from an agent.
+Copy the whole folder into `~/.claude/skills/` for Claude Code or `~/.codex/skills/` for Codex.
+In Obsidian desktop, enable **Settings → General → Command line interface**.
+
 ## Everything else
 
 <details>
