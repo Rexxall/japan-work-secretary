@@ -1,19 +1,15 @@
 <p align="right"><a href="README.zh.md">中文</a> · <a href="README.ja.md">日本語</a></p>
 
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/icon-dark.svg"><img src="assets/readme/icon-light.svg" width="96" height="96" alt="Japan Work Secretary icon"></picture></p>
-
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.svg">
-  <img src="assets/readme/hero-light.svg" width="100%" alt="Japan Work Secretary: stay under 28 hours a week, with pay worked out like your payslip. This week has 27 of 28 hours; adding a Friday shift from 18:00 to 20:00 would make it 29.">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.png">
+  <img src="assets/readme/hero-light.png" width="100%" alt="Japan Work Secretary: a time card for 11/23 to 11/29 showing 27 of 28 hours, stamped 1 h left, with the peak-7-days chart printed on it.">
 </picture>
 
 <p align="center"><a href="https://community.obsidian.md/plugins/japan-work-secretary"><b>Install from Obsidian</b></a> · <a href="https://rexxall.github.io/#japan-work-secretary">See how it works</a></p>
 
-<img src="assets/readme/demo.webp" width="100%" alt="Adding a Friday evening shift on the dashboard of a 27-hour week: before saving, the dialog marks that the 7 days around it would reach 29 hours, over the 28-hour limit.">
-
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/cards-dark.svg">
-  <img src="assets/readme/cards-light.svg" width="100%" alt="Every 7 days: warned before 28 hours. Pay like a payslip: night rates, overtime, real breaks. Roster to calendar: from a message or a photo.">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
+  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in Japan Work Secretary: the busiest 7 days hold 27 of 28 hours; a 2-hour shift is flagged as 29 hours before it is saved; a 1-hour shift fits at exactly 28 hours.">
 </picture>
 
 ## Start in three steps
