@@ -661,7 +661,7 @@
 }
 
 /* Month calendar */
-.japan-work-dashboard .jws-calendar-section { margin-bottom: 18px; }
+.japan-work-dashboard .jws-calendar-section { margin-bottom: 18px; container-type: inline-size; }
 
 .japan-work-dashboard .jws-cal {
 	display: grid;
@@ -741,6 +741,22 @@
 .japan-work-dashboard .jws-shift.is-paid-leave { font-style: italic; color: var(--ap-label-2); }
 .japan-work-dashboard .jws-shift-store { font-weight: 600; color: var(--jws-store); }
 .japan-work-dashboard .jws-shift-time { overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; color: var(--ap-label); }
+
+.japan-work-dashboard .jws-dow-min,
+.japan-work-dashboard .jws-shift-start { display: none; }
+/* Narrow sidebar: a store name cut in half reads as nothing, so the capsule shows the start hour in the store colour,
+   and weekdays use one character. Hover still shows the full shift. */
+@container (max-width: 380px) {
+	.japan-work-dashboard .jws-cal-dow { padding: 8px 0 6px; text-align: center; }
+	.japan-work-dashboard .jws-dow-short { display: none; }
+	.japan-work-dashboard .jws-dow-min { display: inline; }
+	.japan-work-dashboard .jws-day { min-height: 64px; padding: 4px 3px 6px; }
+	.japan-work-dashboard .jws-shift { justify-content: center; padding: 1px 2px; }
+	.japan-work-dashboard .jws-shift-store,
+	.japan-work-dashboard .jws-shift-time,
+	.japan-work-dashboard .jws-shift-synced { display: none; }
+	.japan-work-dashboard .jws-shift-start { display: inline; font-weight: 600; color: var(--jws-store); font-variant-numeric: tabular-nums; }
+}
 
 .japan-work-dashboard .jws-shift-synced {
 	flex: none;
@@ -970,6 +986,150 @@
 
 /* Serif numbers (on by default): this month's hours and wage, a step up because Didot sets smaller. The face comes from styles/ap-signature.css. */
 .japan-work-dashboard.ap-signed .jws-summary-stats .ap-sig-num { font-size: clamp(22px, 11cqi, 32px); line-height: 1.15; }
+
+/* Time card look (Settings → Overview look). The plugin's own object: a punched time card with one red stamp.
+   The red is the plugin's colour and only marks the stamp and the title tick; everything else follows the theme. */
+.japan-work-dashboard .jws-timecard {
+	--jws-stamp: #b42318;
+	--jws-card-font: "Futura", "Avenir Next", "Helvetica Neue", var(--ap-font);
+	position: relative;
+	padding-top: 22px;
+	grid-column: 1 / -1;
+}
+.theme-dark .japan-work-dashboard .jws-timecard { --jws-stamp: #f07a6c; }
+.japan-work-dashboard .jws-tc-slot {
+	position: absolute;
+	top: 9px;
+	left: 50%;
+	width: 36px;
+	height: 6px;
+	margin-left: -18px;
+	border-radius: var(--ap-r-pill);
+	background: var(--ap-fill-strong);
+}
+.japan-work-dashboard .jws-tc-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+	padding-bottom: 8px;
+	border-bottom: 1.5px solid var(--text-normal);
+}
+.japan-work-dashboard .jws-tc-title {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font: 500 10px/14px var(--jws-card-font);
+	letter-spacing: 0.3em;
+	text-transform: uppercase;
+	color: var(--text-normal);
+}
+.japan-work-dashboard .jws-tc-title:lang(zh),
+.japan-work-dashboard .jws-tc-title:lang(ja) { letter-spacing: 0.16em; }
+.japan-work-dashboard .jws-tc-title::before {
+	content: "";
+	width: 10px;
+	height: 2px;
+	background: var(--jws-stamp);
+}
+.japan-work-dashboard .jws-tc-range {
+	font: 500 11px/14px var(--font-monospace);
+	letter-spacing: 0.04em;
+	color: var(--ap-label-2);
+}
+.japan-work-dashboard .jws-tc-main {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	margin-top: 10px;
+	container-type: inline-size;
+}
+.japan-work-dashboard .jws-tc-figure { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.japan-work-dashboard .jws-tc-big {
+	font-size: clamp(34px, 22cqi, 56px);
+	line-height: 1;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.japan-work-dashboard .jws-tc-of { font: var(--ap-subhead); color: var(--ap-label-2); white-space: nowrap; }
+.japan-work-dashboard .jws-tc-stamp {
+	flex: none;
+	padding: 3px 8px;
+	border: 2px solid var(--jws-stamp);
+	border-radius: 4px;
+	color: var(--jws-stamp);
+	font: 700 11px/14px var(--font-monospace);
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	white-space: nowrap;
+	transform: rotate(-6deg);
+}
+.japan-work-dashboard .jws-tc-answer { margin-top: 6px; font: var(--ap-callout); color: var(--ap-label-2); }
+.japan-work-dashboard .jws-tc-rows { margin-top: 12px; }
+.japan-work-dashboard .jws-tc-row {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto auto;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 0;
+	border-top: 1px dashed var(--ap-sep);
+	font: var(--ap-callout);
+}
+.japan-work-dashboard .jws-tc-row.is-selected { font-weight: 600; }
+.japan-work-dashboard .jws-tc-date,
+.japan-work-dashboard .jws-tc-time,
+.japan-work-dashboard .jws-tc-hours { font-family: var(--font-monospace); font-size: 11px; white-space: nowrap; }
+.japan-work-dashboard .jws-tc-date { color: var(--ap-label-2); }
+.japan-work-dashboard .jws-tc-hours { text-align: right; min-width: 3.2em; }
+.japan-work-dashboard .jws-tc-store { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.japan-work-dashboard .jws-tc-store span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.japan-work-dashboard .jws-tc-store .jws-store-swatch { flex: none; }
+.japan-work-dashboard .jws-tc-empty { padding: 6px 0; border-top: 1px dashed var(--ap-sep); font: var(--ap-callout); color: var(--ap-label-3); }
+.japan-work-dashboard .jws-tc-foot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 4px 12px;
+	margin-top: 10px;
+	padding-top: 8px;
+	border-top: 1.5px solid var(--text-normal);
+}
+.japan-work-dashboard .jws-tc-total { display: flex; align-items: baseline; gap: 8px; }
+.japan-work-dashboard .jws-tc-foot-label { font: var(--ap-subhead); color: var(--ap-label-2); }
+.japan-work-dashboard .jws-tc-pay { font: var(--ap-title-3); font-variant-numeric: tabular-nums; }
+.japan-work-dashboard .jws-tc-split { display: flex; flex-wrap: wrap; gap: 2px 10px; font: var(--ap-subhead); }
+.japan-work-dashboard .jws-tc-ahead { color: var(--ap-label-2); }
+/* At 290 px the time column goes first; date, store and hours stay. */
+@container (max-width: 250px) {
+	.japan-work-dashboard .jws-tc-big { font-size: 34px; }
+}
+
+/* Add-shift dialog: the usual shifts as one-tap chips above the form. */
+.jws-modal .jws-quick-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 14px; }
+.jws-modal button.jws-quick-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: auto;
+	padding: 5px 10px;
+	border: 0;
+	border-radius: var(--ap-r-pill);
+	background: var(--ap-fill);
+	box-shadow: none;
+	color: var(--text-normal);
+	font: var(--ap-callout);
+	cursor: pointer;
+}
+.jws-modal button.jws-quick-chip:hover { background: var(--ap-fill-strong); }
+.jws-modal button.jws-quick-chip.is-active { background: var(--ap-accent-tint); box-shadow: inset 0 0 0 1.5px var(--ap-accent); }
+.jws-modal button.jws-quick-chip:focus-visible { outline: 2px solid var(--background-modifier-border-focus); outline-offset: 2px; }
+.jws-modal .jws-quick-chip .jws-store-swatch { width: 8px; height: 8px; border-radius: 50%; background: var(--jws-store); flex: none; }
+.jws-modal .jws-quick-store { white-space: nowrap; }
+.jws-modal .jws-quick-time { font-family: var(--font-monospace); font-size: 11px; color: var(--ap-label-2); }
 
 
 /* Feedback: the last row of the settings, two quiet links to the GitHub issue forms. */

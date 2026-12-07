@@ -39,6 +39,8 @@ export interface JapanWorkSecretarySettings {
 	noteCssClass: string;
 	/** This month's hours and wage on the dashboard in Didot italic: the plugin's one signature detail. */
 	serifNumbers: boolean;
+	/** Overview look: the original cards, or a time card for the busiest 7 days. */
+	overviewLook: 'cards' | 'timecard';
 	// Legacy toggles from 1.1.x, migrated into incomeAlerts on load.
 	taxWall88k?: boolean;
 	taxWall103k?: boolean;
@@ -69,6 +71,7 @@ export const DEFAULT_SETTINGS: JapanWorkSecretarySettings = {
 	exportFolder: 'Japan Work Secretary',
 	noteCssClass: '',
 	serifNumbers: true,
+	overviewLook: 'cards',
 	overtimeRate: 1.25,
 	paidLeaveBalance: 10,
 	payrollStartDay: 21,
@@ -178,6 +181,7 @@ export class JapanWorkSecretarySettingTab extends PluginSettingTab {
 			{ name: tr('Export folder', '导出文件夹'), desc: tr('Where pay notes and .ics calendar files are saved.', '工资笔记和 .ics 日历文件的保存位置。'), control: { type: 'folder', key: 'exportFolder', placeholder: DEFAULT_SETTINGS.exportFolder } },
 			{ name: tr('Note CSS class', '笔记样式类'), desc: tr("Added to each pay note's cssclasses so a CSS snippet in your vault can style it; the plugin ships no style for it. Leave empty to add none.", '写进每篇工资笔记的 cssclasses，让库里的 CSS 片段给它换样子；插件本身不带这个样式。留空就不加。'), aliases: ['css', 'cssclasses'], control: { type: 'text', key: 'noteCssClass', placeholder: tr('For example pay-note', '例如 pay-note') } },
 			{ name: tr('Serif numbers', '数字用衬线'), desc: tr("This month's hours and wage in Didot italic; Georgia where Didot is not installed.", '本月工时和工资用 Didot 斜体；没装 Didot 的系统用 Georgia。'), aliases: ['font', 'Didot', '字体', '衬线'], control: { type: 'toggle', key: 'serifNumbers' } },
+			{ name: tr('Overview look', '总览样式'), desc: tr('Time card: how long you can still work in the busiest 7 days on top, then each shift of those days and this month’s pay.', '工时卡：最上面是最忙 7 天还能接多久，下面是这几天的每一班和本月工资。'), aliases: ['look', 'time card', '工时卡', '外观'], control: { type: 'dropdown', key: 'overviewLook', options: { cards: tr('Cards', '卡片'), timecard: tr('Time card', '工时卡') } } },
 			{
 				type: 'group',
 				heading: tr('Default wage bands', '默认时薪段'),

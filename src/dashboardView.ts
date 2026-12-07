@@ -5,6 +5,7 @@ import JapanWorkSecretaryPlugin, { errorMessage } from './main';
 import { HoursTracker, parseVacationPeriods } from './hoursTracker';
 import { WageCalculator, WageResult } from './wageCalculator';
 import { HolidayUtility } from './holidayUtility';
+import { ShiftPattern, formatHM, formatHMWords, recentPatterns, shortTime, splitEarned } from './overview';
 import { ExchangeRateSnapshot, Shift, ShiftTemplatePattern, buildRecurringInstanceId, getStoreColorClass, getStoreShortName, getStoreWageBand, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId } from './data';
 import { PolicyExplanationModal } from './policyModal';
 import { appendMixedWeekNote, breakUnconfirmedText } from './ruleNotes';
@@ -491,7 +492,7 @@ export class DashboardView extends ItemView {
         const moreBtn = actions.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': tr('Pay period and calendar sync', '工资口径与日历同步') } });
         setIcon(moreBtn, 'more-horizontal');
         moreBtn.onClickEvent(event => this.openMoreMenu(event));
-        const addBtn = actions.createEl('button', { text: tr('Add shift', '加班次'), cls: 'mod-cta' });
+        const addBtn = actions.createEl('button', { text: tr('Add shift', '记一班'), cls: 'mod-cta' });
         addBtn.onClickEvent(() => {
             new QuickAddShiftModal(this.app, this.selectedDate.format('YYYY-MM-DD'), this.plugin, () => this.render(), (a, b) => this.getShiftsInRange(a, b)).open();
         });
@@ -511,28 +512,32 @@ export class DashboardView extends ItemView {
             const monthTotalHours = Math.round(currentShifts.reduce((sum, s) => sum + (s.calculatedHours || 0), 0) * 10) / 10;
 
             const stats = contentWrapper.createDiv({ cls: 'jws-stats' });
+            const timeCard = this.plugin.settings.overviewLook === 'timecard';
+            const timeCardPeak = timeCard ? this.renderTimeCard(stats, monthlyWage, currentShifts) : undefined;
 
             // Hours and pay for the period, side by side in one card.
-            const summary = stats.createDiv({ cls: 'ap-card jws-summary' });
-            summary.createDiv({ cls: 'ap-label', text: this.isPayrollView ? tr('This work month', '本工资月') : tr('This month', '本月') });
-            const figures = summary.createDiv({ cls: 'ap-stats jws-summary-stats' });
-            const hoursStat = figures.createDiv({ cls: 'ap-stat' });
-            hoursStat.createDiv({ cls: 'ap-stat-label', text: tr('Hours', '工时') });
-            const hoursValue = hoursStat.createDiv();
-            hoursValue.createSpan({ cls: 'ap-stat-value ap-sig-num', text: String(monthTotalHours) });
-            hoursValue.createSpan({ cls: 'ap-stat-unit', text: 'h' });
-            hoursStat.createDiv({ cls: 'ap-cap', text: tr(`${currentShifts.length} shift${currentShifts.length === 1 ? '' : 's'}`, `${currentShifts.length} 个班次`) });
-            const wageStat = figures.createDiv({ cls: 'ap-stat' });
-            wageStat.createDiv({ cls: 'ap-stat-label', text: tr('Estimated wage', '预计工资') });
-            wageStat.createDiv({ cls: 'ap-stat-value ap-sig-num', text: `¥${monthlyWage.toLocaleString()}` });
-            const rmbRate = this.getRmbExchangeRateForPeriod(calcEnd);
-            wageStat.createDiv({
-                cls: 'ap-cap',
-                text: `≈ ¥${Math.floor(monthlyWage * rmbRate.rate).toLocaleString()} RMB`,
-                attr: { title: rmbRate.title }
-            });
+            if (!timeCard) {
+                const summary = stats.createDiv({ cls: 'ap-card jws-summary' });
+                summary.createDiv({ cls: 'ap-label', text: this.isPayrollView ? tr('This work month', '本工资月') : tr('This month', '本月') });
+                const figures = summary.createDiv({ cls: 'ap-stats jws-summary-stats' });
+                const hoursStat = figures.createDiv({ cls: 'ap-stat' });
+                hoursStat.createDiv({ cls: 'ap-stat-label', text: tr('Hours', '工时') });
+                const hoursValue = hoursStat.createDiv();
+                hoursValue.createSpan({ cls: 'ap-stat-value ap-sig-num', text: String(monthTotalHours) });
+                hoursValue.createSpan({ cls: 'ap-stat-unit', text: 'h' });
+                hoursStat.createDiv({ cls: 'ap-cap', text: tr(`${currentShifts.length} shift${currentShifts.length === 1 ? '' : 's'}`, `${currentShifts.length} 个班次`) });
+                const wageStat = figures.createDiv({ cls: 'ap-stat' });
+                wageStat.createDiv({ cls: 'ap-stat-label', text: tr('Estimated wage', '预计工资') });
+                wageStat.createDiv({ cls: 'ap-stat-value ap-sig-num', text: `¥${monthlyWage.toLocaleString()}` });
+                const rmbRate = this.getRmbExchangeRateForPeriod(calcEnd);
+                wageStat.createDiv({
+                    cls: 'ap-cap',
+                    text: `≈ ¥${Math.floor(monthlyWage * rmbRate.rate).toLocaleString()} RMB`,
+                    attr: { title: rmbRate.title }
+                });
+            }
 
-            const peak = this.renderPeakCard(stats);
+            const peak = timeCardPeak ?? this.renderPeakCard(stats);
             this.renderIncomeAnalyticsCard(stats, calcStart, calcEnd, activePeriod.label, monthlyWage, currentShifts);
 
             const calendarSection = contentWrapper.createDiv({ cls: 'jws-calendar-section' });
@@ -631,8 +636,100 @@ export class DashboardView extends ItemView {
         if (shifts.length > 0 || this.plugin.shiftData.recurringShifts.length > 0) return;
         const card = parent.createDiv({ cls: 'ap-card jws-start' });
         card.createEl('h3', { cls: 'ap-title', text: tr('No shifts yet', '还没有班次') });
-        card.createDiv({ cls: 'ap-sub', text: tr('Load a made-up week to see hours, estimated pay and the 28-hour check. Remove it in one click. To add your own, use "Add shift" above.', '先载入一周示例，看看工时、预计工资和 28 小时检查。一键就能删。记自己的班次点上方“加班次”。') });
+        card.createDiv({ cls: 'ap-sub', text: tr('Load a made-up week to see hours, estimated pay and the 28-hour check. Remove it in one click. To add your own, use "Add shift" above.', '先载入一周示例，看看工时、预计工资和 28 小时检查。一键就能删。记自己的班次点上方“记一班”。') });
         card.createEl('button', { text: tr('Load a sample week', '载入示例一周'), cls: 'mod-cta' }).onclick = () => void this.plugin.loadSampleWeek();
+    }
+
+    /** Long-break, unconfirmed-break and over-8-hour notes under the 7-day figure, shared by both overview looks. */
+    private appendPeakNotes(card: HTMLElement, result: ReturnType<HoursTracker['checkPeak7DayWindow']>, tracker: HoursTracker, selected: string, shiftsForCheck: Shift[]) {
+        if (result.mixesVacation && result.totalHoursLast7Days > 0) {
+            appendMixedWeekNote(card.createDiv({ cls: `ap-notice ${result.isOverLimit ? 'is-danger' : 'is-warn'} jws-card-note` }).createDiv());
+        } else if (tracker.isVacationDay(selected)) {
+            card.createDiv({ cls: 'ap-notice is-good jws-card-note', text: tr('Long break: up to 8 h per day.', '长假期间：每天最多 8 小时。') });
+        }
+        const unconfirmed = this.unconfirmedBreaks(shiftsForCheck, result.peakWindowStart, result.peakWindowEnd);
+        if (unconfirmed.dates.length > 0) {
+            const dates = unconfirmed.dates.map(date => moment(date).format('M/D')).join(isZh() ? '、' : ', ');
+            card.createDiv({
+                cls: 'ap-notice jws-card-note',
+                text: tr(`Breaks not confirmed on ${dates}, so counted as scheduled. With breaks: ${unconfirmed.hoursWithBreaks} h. Right-click a shift to confirm.`, `${dates} 的休息未确认，按排班时长算；都扣休息是 ${unconfirmed.hoursWithBreaks} 小时。右键班次可确认。`)
+            });
+        }
+        const vacationOver = tracker.findVacationDaysOverLimit(shiftsForCheck);
+        if (vacationOver.length > 0) {
+            card.createDiv({
+                cls: 'ap-notice is-danger jws-card-note',
+                text: tr(`Over 8 h on a long-break day: ${vacationOver.map(day => `${moment(day.date).format('M/D')} ${day.hours} h`).join(', ')}`, `长假日超过 8 小时：${vacationOver.map(day => `${moment(day.date).format('M/D')} ${day.hours} 小时`).join('、')}`)
+            });
+        }
+    }
+
+    /**
+     * The time card look: how long the selected day can still take before any 7 days holding it pass 28 h,
+     * each shift of the busiest such 7 days, and the period's pay split into worked and still ahead.
+     */
+    private renderTimeCard(parent: HTMLElement, periodWage: number, periodShifts: Shift[]): { start: string, end: string, hours: number, isOverLimit: boolean } {
+        const tracker = new HoursTracker(parseVacationPeriods(this.plugin.settings.vacationPeriods || []));
+        const selected = this.selectedDate.format('YYYY-MM-DD');
+        const shiftsForCheck = this.getShiftsInRange(this.selectedDate.clone().subtract(6, 'days'), this.selectedDate.clone().add(6, 'days'));
+        const result = tracker.checkPeak7DayWindow(shiftsForCheck, selected);
+        const over = result.isOverLimit;
+        const tone = over ? 'is-danger' : result.totalHoursLast7Days / 28 >= 0.85 ? 'is-warn' : '';
+
+        const card = parent.createDiv({ cls: `ap-card jws-timecard ${tone}`.trim() });
+        card.createDiv({ cls: 'jws-tc-slot', attr: { 'aria-hidden': 'true' } });
+        const head = card.createDiv({ cls: 'jws-tc-head' });
+        head.createSpan({ cls: 'jws-tc-title', text: tr('Time card', '工时卡') });
+        head.createSpan({ cls: 'jws-tc-range ap-num', text: `${moment(result.peakWindowStart).format('M/D ddd')} – ${moment(result.peakWindowEnd).format('M/D ddd')}` });
+
+        const main = card.createDiv({ cls: 'jws-tc-main' });
+        const figure = main.createDiv({ cls: 'jws-tc-figure' });
+        figure.createSpan({ cls: 'jws-tc-big ap-sig-num', text: formatHM(result.totalHoursLast7Days) });
+        figure.createSpan({ cls: 'jws-tc-of', text: '/ 28 h' });
+        const isToday = selected === moment().format('YYYY-MM-DD');
+        const day = isToday ? tr('Today', '今天') : this.selectedDate.format('M/D');
+        const left = over ? result.totalHoursLast7Days - 28 : result.remainingHours;
+        main.createDiv({
+            cls: 'jws-tc-stamp',
+            text: over ? tr(`Over ${formatHM(left)}`, `超 ${formatHM(left)}`) : tr(`${formatHM(left)} left`, `还剩 ${formatHM(left)}`)
+        });
+        card.createDiv({
+            cls: 'jws-tc-answer',
+            text: over
+                ? tr(`${day}: ${formatHMWords(left, false)} over 28 h in these 7 days.`, `${day}：这 7 天超出 ${formatHMWords(left, true)}。`)
+                : tr(`${day} can still take ${formatHMWords(left, false)}.`, `${day}还能接 ${formatHMWords(left, true)}。`)
+        });
+
+        const rows = card.createDiv({ cls: 'jws-tc-rows' });
+        const inWindow = shiftsForCheck
+            .filter(s => s.date >= result.peakWindowStart && s.date <= result.peakWindowEnd && !s.isPaidLeave)
+            .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
+        if (inWindow.length === 0) rows.createDiv({ cls: 'jws-tc-empty', text: tr('No shifts in these 7 days.', '这 7 天还没有班。') });
+        for (const s of inWindow) {
+            const row = rows.createDiv({ cls: `jws-tc-row ${getStoreColorClass(this.plugin.settings, s.storeName)}${s.date === selected ? ' is-selected' : ''}` });
+            row.createSpan({ cls: 'jws-tc-date ap-num', text: moment(s.date).format('M/D dd') });
+            const store = row.createSpan({ cls: 'jws-tc-store' });
+            store.createSpan({ cls: 'jws-store-swatch' });
+            store.createSpan({ text: getStoreShortName(this.plugin.settings, s.storeName) });
+            row.createSpan({ cls: 'jws-tc-time ap-num', text: `${shortTime(s.startTime)}–${shortTime(s.endTime)}`, attr: { title: `${s.startTime}–${s.endTime}` } });
+            row.createSpan({ cls: 'jws-tc-hours ap-num', text: formatHM(s.calculatedHours || 0) });
+        }
+
+        this.appendPeakNotes(card, result, tracker, selected, shiftsForCheck);
+
+        const now = moment();
+        // Overtime is added to the period total, not to single shifts, so what is ahead is the rest of the total.
+        const earned = splitEarned(periodShifts, now.format('YYYY-MM-DD'), now.format('HH:mm')).earned;
+        const pay = { earned, ahead: Math.max(0, periodWage - earned) };
+        const foot = card.createDiv({ cls: 'jws-tc-foot' });
+        const total = foot.createDiv({ cls: 'jws-tc-total' });
+        total.createSpan({ cls: 'jws-tc-foot-label', text: this.isPayrollView ? tr('This work month', '本工资月') : tr('This month', '本月') });
+        total.createSpan({ cls: 'jws-tc-pay ap-num', text: `¥${periodWage.toLocaleString()}` });
+        const split = foot.createDiv({ cls: 'jws-tc-split ap-num' });
+        split.createSpan({ text: tr(`Worked ¥${pay.earned.toLocaleString()}`, `已上 ¥${pay.earned.toLocaleString()}`) });
+        split.createSpan({ cls: 'jws-tc-ahead', text: tr(`Ahead ¥${pay.ahead.toLocaleString()}`, `还排着 ¥${pay.ahead.toLocaleString()}`) });
+
+        return { start: result.peakWindowStart, end: result.peakWindowEnd, hours: result.totalHoursLast7Days, isOverLimit: over };
     }
 
     private renderPeakCard(parent: HTMLElement): { start: string, end: string, hours: number, isOverLimit: boolean } {
@@ -673,26 +770,7 @@ export class DashboardView extends ItemView {
             col.createDiv({ cls: 'jws-day-bar-label', text: day.format('D') });
         }
 
-        if (result.mixesVacation && result.totalHoursLast7Days > 0) {
-            appendMixedWeekNote(card.createDiv({ cls: `ap-notice ${result.isOverLimit ? 'is-danger' : 'is-warn'} jws-card-note` }).createDiv());
-        } else if (tracker.isVacationDay(selected)) {
-            card.createDiv({ cls: 'ap-notice is-good jws-card-note', text: tr('Long break: up to 8 h per day.', '长假期间：每天最多 8 小时。') });
-        }
-        const unconfirmed = this.unconfirmedBreaks(shiftsForCheck, result.peakWindowStart, result.peakWindowEnd);
-        if (unconfirmed.dates.length > 0) {
-            const dates = unconfirmed.dates.map(date => moment(date).format('M/D')).join(isZh() ? '、' : ', ');
-            card.createDiv({
-                cls: 'ap-notice jws-card-note',
-                text: tr(`Breaks not confirmed on ${dates}, so counted as scheduled. With breaks: ${unconfirmed.hoursWithBreaks} h. Right-click a shift to confirm.`, `${dates} 的休息未确认，按排班时长算；都扣休息是 ${unconfirmed.hoursWithBreaks} 小时。右键班次可确认。`)
-            });
-        }
-        const vacationOver = tracker.findVacationDaysOverLimit(shiftsForCheck);
-        if (vacationOver.length > 0) {
-            card.createDiv({
-                cls: 'ap-notice is-danger jws-card-note',
-                text: tr(`Over 8 h on a long-break day: ${vacationOver.map(day => `${moment(day.date).format('M/D')} ${day.hours} h`).join(', ')}`, `长假日超过 8 小时：${vacationOver.map(day => `${moment(day.date).format('M/D')} ${day.hours} 小时`).join('、')}`)
-            });
-        }
+        this.appendPeakNotes(card, result, tracker, selected, shiftsForCheck);
 
         return {
             start: result.peakWindowStart,
@@ -728,14 +806,22 @@ export class DashboardView extends ItemView {
         card.createDiv({ cls: 'ap-label', text: tr('Income', '收入') });
 
         const previousPeriod = this.getPreviousPeriod(calcStart, calcEnd);
-        const previousWage = this.getMonthlyWage(previousPeriod.start, previousPeriod.end);
-        const delta = monthlyWage - previousWage;
+        // While the period is under way, compare the days so far with the same days of the previous period;
+        // a few days of this month against all of last month always looks like a drop.
+        const today = moment();
+        const underWay = today.isSameOrAfter(calcStart, 'day') && today.isBefore(calcEnd, 'day');
+        const offset = today.diff(calcStart, 'days');
+        const currentWage = underWay ? this.getMonthlyWage(calcStart, today) : monthlyWage;
+        const previousWage = underWay
+            ? this.getMonthlyWage(previousPeriod.start, (previousPeriod.start.clone().add(offset, 'days').isAfter(previousPeriod.end) ? previousPeriod.end : previousPeriod.start.clone().add(offset, 'days')))
+            : this.getMonthlyWage(previousPeriod.start, previousPeriod.end);
+        const delta = currentWage - previousWage;
         const deltaLabel = `${delta >= 0 ? '+' : '-'}¥${Math.abs(delta).toLocaleString()}`;
         const percentLabel = previousWage > 0
             ? `${delta >= 0 ? '+' : ''}${Math.round((delta / previousWage) * 100)}%`
-            : (monthlyWage > 0 ? 'new' : '0%');
+            : (currentWage > 0 ? tr('new', '新') : '0%');
         const comparison = card.createDiv({ cls: 'ap-split jws-income-delta' });
-        comparison.createSpan({ text: tr('vs previous period', '与上期相比') });
+        comparison.createSpan({ text: underWay ? tr('vs same days last period', '比上期同期') : tr('vs previous period', '与上期相比'), attr: underWay ? { title: tr(`First ${offset + 1} days of each period`, `两期各取前 ${offset + 1} 天`) } : {} });
         comparison.createSpan({ cls: delta >= 0 ? 'is-up' : 'is-down', text: `${deltaLabel} (${percentLabel})`, attr: { title: displayLabel } });
 
         const trendRows: { label: string, wage: number }[] = [];
@@ -784,7 +870,13 @@ export class DashboardView extends ItemView {
     renderCalendar(parent: HTMLElement, peak?: { start: string, end: string, hours: number, isOverLimit: boolean }) {
         const calendarGrid = parent.createDiv({ cls: 'jws-cal' });
         const short = moment.weekdaysShort();
-        [1, 2, 3, 4, 5, 6, 0].forEach(i => calendarGrid.createDiv({ cls: 'jws-cal-dow', text: short[i] }));
+        const min = moment.weekdaysMin();
+        // A narrow sidebar shows the one-character weekday names; see the container rule in plugin.css.
+        [1, 2, 3, 4, 5, 6, 0].forEach(i => {
+            const dow = calendarGrid.createDiv({ cls: 'jws-cal-dow' });
+            dow.createSpan({ cls: 'jws-dow-short', text: short[i] });
+            dow.createSpan({ cls: 'jws-dow-min', text: min[i].replace(/^周/, '') });
+        });
 
         const startOfMonth = this.currentViewDate.clone().startOf('month');
         const endOfMonth = this.currentViewDate.clone().endOf('month');
@@ -839,6 +931,7 @@ export class DashboardView extends ItemView {
                     cls: `jws-shift ${getStoreColorClass(this.plugin.settings, s.storeName)}${isRecurring ? ' is-recurring' : ''}${s.isPaidLeave ? ' is-paid-leave' : ''}`
                 });
                 shiftEl.createSpan({ cls: 'jws-shift-store', text: getStoreShortName(this.plugin.settings, s.storeName) });
+                if (!s.isPaidLeave) shiftEl.createSpan({ cls: 'jws-shift-start', text: String(Number(s.startTime.slice(0, 2))) });
                 shiftEl.createSpan({ cls: 'jws-shift-time', text: s.isPaidLeave ? tr('Paid leave', '带薪假') : `${s.startTime}–${s.endTime}` });
                 if (s.isSynced) shiftEl.createSpan({ cls: 'jws-shift-synced', attr: { 'aria-label': tr('Synced to calendar', '已同步到日历') } });
                 shiftEl.setAttribute('title', `${s.storeName}\n${s.startTime} - ${s.endTime}\n${tr('Est. wage', '预计工资')}: ¥${s.calculatedWage}${s.isSynced ? `\n${tr('Synced to calendar', '已同步到日历')}` : ''}`);
@@ -926,6 +1019,7 @@ export class DashboardView extends ItemView {
                     cls: `jws-shift ${getStoreColorClass(this.plugin.settings, s.storeName)}${isRecurring ? ' is-recurring' : ''}${s.isPaidLeave ? ' is-paid-leave' : ''}`
                 });
                 shiftEl.createSpan({ cls: 'jws-shift-store', text: getStoreShortName(this.plugin.settings, s.storeName) });
+                if (!s.isPaidLeave) shiftEl.createSpan({ cls: 'jws-shift-start', text: String(Number(s.startTime.slice(0, 2))) });
                 shiftEl.createSpan({ cls: 'jws-shift-time', text: s.isPaidLeave ? `${tr('Paid leave', '带薪假')} (${s.storeName})` : `${s.startTime}–${s.endTime}` });
                 shiftEl.setAttribute('title', `${s.storeName}\n${tr('Est. wage', '预计工资')}: ¥${s.calculatedWage}`);
                 shiftEl.addEventListener('contextmenu', (e) => {
@@ -990,7 +1084,7 @@ export class DashboardView extends ItemView {
             };
             this.plugin.shiftData.shifts.push(newShift);
             await this.plugin.saveDataStore();
-            new Notice(tr('Shift added.', '已加班次。'));
+            new Notice(tr('Shift added.', '已记一班。'));
 
             // Calendar sync uses macOS Calendar; elsewhere the shift is only saved.
             if (Platform.isMacOS) {
@@ -1780,7 +1874,9 @@ function field(parent: HTMLElement, label: string): HTMLElement {
 interface BreakEntry { minutes?: number; confirmed: boolean }
 
 /** Break minutes, and whether they are what was actually taken. Returns a reader for the current entry. */
-function breakField(parent: HTMLElement, initial: BreakEntry, onChange: () => void): () => BreakEntry {
+interface BreakReader { (): BreakEntry; setMinutes(minutes?: number): void }
+
+function breakField(parent: HTMLElement, initial: BreakEntry, onChange: () => void): BreakReader {
     const row = field(parent, tr('Break', '休息')).createDiv({ cls: 'jws-break-row' });
     const input = row.createEl('input', { cls: 'ap-num', attr: { type: 'number', min: '0', step: '5', placeholder: tr('min', '分钟'), 'aria-label': tr('Break in minutes', '休息分钟数') } });
     if (initial.minutes !== undefined) input.value = String(initial.minutes);
@@ -1798,7 +1894,15 @@ function breakField(parent: HTMLElement, initial: BreakEntry, onChange: () => vo
     });
     paint();
     input.addEventListener('input', onChange);
-    return () => ({ minutes: input.value.trim() === '' ? undefined : Math.max(0, Number(input.value) || 0), confirmed });
+    const read = (() => ({ minutes: input.value.trim() === '' ? undefined : Math.max(0, Number(input.value) || 0), confirmed })) as BreakReader;
+    read.setMinutes = minutes => { input.value = minutes === undefined ? '' : String(minutes); };
+    return read;
+}
+
+/** The store's name as it appears in the store menu, for a name or alias saved on a shift. */
+function findStoreName(plugin: JapanWorkSecretaryPlugin, name: string): string {
+    const store = normalizeStoreConfigs(plugin.settings.storeConfigs).find(s => s.name === name || s.aliases.includes(name));
+    return store?.name ?? name;
 }
 
 class EditShiftModal extends Modal {
@@ -1920,19 +2024,61 @@ class QuickAddShiftModal extends Modal {
     onOpen() {
         const { contentEl } = this;
         contentEl.empty();
-        prepareModal(this, this.plugin, tr('Add shift', '加班次'));
-        contentEl.createDiv({ cls: 'ap-modal-kicker', text: moment(this.date).format(tr('dddd, MMM D YYYY', 'YYYY年M月D日 dddd')) });
+        prepareModal(this, this.plugin, tr('Add shift', '记一班'));
+        const kicker = contentEl.createDiv({ cls: 'ap-modal-kicker' });
+        const paintKicker = () => kicker.setText(moment(this.date).format(tr('dddd, MMM D YYYY', 'YYYY年M月D日 dddd')));
+        paintKicker();
+
+        // The shifts this person works most, one tap each: store, times and break filled in.
+        const known = (rows: ShiftPattern[]) => rows.filter(p => knowsStore(this.plugin.settings, p.storeName));
+        const patterns = known(recentPatterns(this.plugin.shiftData.shifts, 12)).slice(0, 4);
+        // The form starts from what is usually worked on this weekday, else from the most worked shift.
+        const weekday = moment(this.date).day();
+        const usual = known(recentPatterns(this.plugin.shiftData.shifts.filter(s => moment(s.date).day() === weekday), 12))[0] ?? patterns[0];
+        const chips = patterns.length > 0 ? contentEl.createDiv({ cls: 'jws-quick-chips', attr: { role: 'group', 'aria-label': tr('Usual shifts', '常用班次') } }) : null;
 
         const form = contentEl.createDiv({ cls: 'jws-form' });
+        const dateInput = field(form, tr('Date', '日期')).createEl('input', { attr: { type: 'date', value: this.date } });
         const timeRow = form.createDiv({ cls: 'jws-form-row' });
-        const startInput = field(timeRow, tr('Start', '开始')).createEl('input', { attr: { type: 'time', value: '17:00' } });
-        const endInput = field(timeRow, tr('End', '结束')).createEl('input', { attr: { type: 'time', value: '22:00' } });
+        const startInput = field(timeRow, tr('Start', '开始')).createEl('input', { attr: { type: 'time', value: usual?.startTime ?? '17:00' } });
+        const endInput = field(timeRow, tr('End', '结束')).createEl('input', { attr: { type: 'time', value: usual?.endTime ?? '22:00' } });
         const storeSelect = field(form, tr('Store', '店铺')).createEl('select', { cls: 'dropdown' });
         normalizeStoreConfigs(this.plugin.settings.storeConfigs).forEach(store => {
             const opt = storeSelect.createEl('option', { text: store.name });
             opt.value = store.name;
         });
-        const readBreak = breakField(form, { confirmed: false }, () => updatePreview());
+        if (usual) storeSelect.value = findStoreName(this.plugin, usual.storeName);
+        const readBreak = breakField(form, { minutes: usual?.breakMinutes, confirmed: false }, () => updatePreview());
+
+        const chipButtons: HTMLButtonElement[] = [];
+        const paintChips = () => chipButtons.forEach((button, i) => {
+            const p = patterns[i];
+            const on = startInput.value === p.startTime && endInput.value === p.endTime && storeSelect.value === findStoreName(this.plugin, p.storeName) && readBreak().minutes === p.breakMinutes;
+            button.toggleClass('is-active', on);
+            button.setAttr('aria-pressed', String(on));
+        });
+        patterns.forEach(p => {
+            if (!chips) return;
+            const button = chips.createEl('button', { cls: `jws-quick-chip ${getStoreColorClass(this.plugin.settings, p.storeName)}`, attr: { title: `${p.storeName} ${p.startTime}–${p.endTime}${p.breakMinutes ? ` · ${tr(`${p.breakMinutes} min break`, `休息 ${p.breakMinutes} 分钟`)}` : ''}` } });
+            button.createSpan({ cls: 'jws-store-swatch' });
+            button.createSpan({ cls: 'jws-quick-store', text: getStoreShortName(this.plugin.settings, p.storeName) });
+            button.createSpan({ cls: 'jws-quick-time ap-num', text: `${shortTime(p.startTime)}–${shortTime(p.endTime)}` });
+            button.onClickEvent(() => {
+                startInput.value = p.startTime;
+                endInput.value = p.endTime;
+                storeSelect.value = findStoreName(this.plugin, p.storeName);
+                readBreak.setMinutes(p.breakMinutes);
+                updatePreview();
+                saveBtn?.focus();
+            });
+            chipButtons.push(button);
+        });
+        dateInput.addEventListener('change', () => {
+            if (!moment(dateInput.value, 'YYYY-MM-DD', true).isValid()) return;
+            this.date = dateInput.value;
+            paintKicker();
+            updatePreview();
+        });
 
         const preview = contentEl.createDiv({ cls: 'ap-card is-flat jws-preview' });
         const check = contentEl.createDiv({ cls: 'ap-notice jws-peak-check' });
@@ -1972,10 +2118,11 @@ class QuickAddShiftModal extends Modal {
                 text.appendText(tr('Long-break day: up to 8 h per day.', '长假日：每天最多 8 小时。'));
             } else {
                 check.addClass(result.totalHoursLast7Days / 28 >= 0.85 ? 'is-warn' : 'is-good');
-                text.appendText(tr(`Busiest 7 days with this shift: ${result.totalHoursLast7Days} h in ${range} (${result.remainingHours} h left). `, `加上这班，最忙的 7 天（${range}）共 ${result.totalHoursLast7Days} 小时，还剩 ${result.remainingHours} 小时。`));
+                text.appendText(tr(`Busiest 7 days with this shift: ${formatHMWords(result.totalHoursLast7Days, false)} in ${range} (${formatHMWords(result.remainingHours, false)} left). `, `加上这班，最忙的 7 天（${range}）共 ${formatHMWords(result.totalHoursLast7Days, true)}，还剩 ${formatHMWords(result.remainingHours, true)}。`));
                 if (result.mixesVacation) appendMixedWeekNote(text);
             }
-            saveBtn?.setText(result.isOverLimit ? tr('Save anyway', '仍然保存') : tr('Add shift', '加班次'));
+            saveBtn?.setText(result.isOverLimit ? tr('Save anyway', '仍然保存') : tr('Save', '保存'));
+            paintChips();
         };
 
         const foot = contentEl.createDiv({ cls: 'ap-modal-foot' });
@@ -1985,7 +2132,7 @@ class QuickAddShiftModal extends Modal {
         }
         const cancelBtn = foot.createEl('button', { text: tr('Cancel', '取消') });
         cancelBtn.onClickEvent(() => this.close());
-        saveBtn = foot.createEl('button', { text: tr('Add shift', '加班次'), cls: 'mod-cta' });
+        saveBtn = foot.createEl('button', { text: tr('Save', '保存'), cls: 'mod-cta' });
         updatePreview();
         [startInput, endInput].forEach(el => el.oninput = updatePreview);
         storeSelect.onchange = updatePreview;
@@ -2025,7 +2172,7 @@ class QuickAddShiftModal extends Modal {
 
             this.plugin.shiftData.shifts.push(newShift);
             await this.plugin.saveDataStore();
-            new Notice(tr('Shift added.', '已加班次。'));
+            new Notice(tr('Shift added.', '已记一班。'));
 
             // Calendar sync uses macOS Calendar; elsewhere the shift is only saved.
             if (Platform.isMacOS) {

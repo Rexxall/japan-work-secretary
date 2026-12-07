@@ -41,6 +41,7 @@ export interface MomentFactory {
 	(input?: MomentInput, format?: string, strict?: boolean): Moment;
 	weekdays(): string[];
 	weekdaysShort(): string[];
+	weekdaysMin(): string[];
 }
 
 export const moment = obsidianMoment as unknown as MomentFactory;
