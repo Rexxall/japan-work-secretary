@@ -30,3 +30,8 @@ test('1.1.x stores with a dated raise keep the old rate before the date and the 
     assert.equal(getStoreWageBand(settings, 'CT', '2026-05-21').baseWage, 1460);
     assert.equal(settings.storeConfigs[0].aliases.length, 3);
 });
+
+test('an alert list the user emptied stays empty', () => {
+    assert.deepEqual(migrateIncomeAlerts({ incomeAlerts: [] }), []);
+    assert.equal(migrateIncomeAlerts({}).length, 3);
+});

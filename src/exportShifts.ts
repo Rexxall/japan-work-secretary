@@ -62,7 +62,28 @@ export function buildPayNote(shifts: Shift[], start: string, end: string, totalW
         ''
     ];
     if (sorted.length === 0) lines.splice(lines.indexOf('## By store'), Infinity, 'No shifts in this period.', '');
+    lines.push(PAY_NOTE_NOTES_HEADING, '');
     return lines.join('\n');
+}
+
+/** Everything under this heading is the user's own and survives saving the note again. */
+export const PAY_NOTE_NOTES_HEADING = '## Notes';
+
+const GENERATED_LINE = /^(# Pay \d{4}-\d{2}-\d{2} to |## By store$|## Shifts$|\||- \*\*Hours:\*\*|- \*\*Estimated pay:\*\*|- An estimate from your wage settings|No shifts in this period\.$)/;
+
+/**
+ * The fresh pay note with the user's writing from the previous version kept under "Notes".
+ * Notes saved before the heading existed keep every line the plugin did not write.
+ */
+export function mergePayNote(previous: string | null | undefined, fresh: string): string {
+    if (!previous) return fresh;
+    const body = previous.replace(/^---\n[\s\S]*?\n---\n?/, '');
+    const marker = body.split('\n').indexOf(PAY_NOTE_NOTES_HEADING);
+    const kept = marker >= 0
+        ? body.split('\n').slice(marker + 1).join('\n').trim()
+        : body.split('\n').filter(line => line.trim() !== '' && !GENERATED_LINE.test(line.trim())).join('\n').trim();
+    if (!kept) return fresh;
+    return `${fresh.replace(/\n+$/, '')}\n${kept}\n`;
 }
 
 function icsEscape(value: string): string {

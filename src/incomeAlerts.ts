@@ -22,7 +22,8 @@ export const DEFAULT_INCOME_ALERTS: IncomeAlert[] = [
 
 /** Alerts from saved settings; 1.1.x stored three on/off switches (taxWall88k, taxWall103k, taxWall130k) instead. */
 export function migrateIncomeAlerts(settings: LegacyAlertSettings): IncomeAlert[] {
-	if (Array.isArray(settings.incomeAlerts) && settings.incomeAlerts.length > 0) {
+	// An empty list is one the user cleared on purpose; only settings without the list get the defaults.
+	if (Array.isArray(settings.incomeAlerts)) {
 		return settings.incomeAlerts.map(alert => ({
 			label: alert.label || 'Income alert',
 			amount: Number(alert.amount) || 0,

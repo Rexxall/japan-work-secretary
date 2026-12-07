@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPayNote, buildShiftsIcs } from '../src/exportShifts';
+import { buildPayNote, buildShiftsIcs, mergePayNote } from '../src/exportShifts';
+import { knowsStore } from '../src/data';
 import { mergeCssClasses } from '../src/noteClass';
 import { parseShiftReply } from '../src/aiParser';
 import { Shift } from '../src/data';
@@ -60,4 +61,32 @@ test('note classes keep the ones a note has, turn the old field into a list, and
     assert.deepEqual(mergeCssClasses('a b', 'a'), ['a', 'b']);
     assert.deepEqual(mergeCssClasses(undefined, ''), []);
     assert.deepEqual(mergeCssClasses(undefined, '1 bad'), []);
+});
+
+test('saving a pay note again keeps what the user wrote under Notes', () => {
+    const first = buildPayNote([shift('a', '2026-11-02', '17:00', '22:00', 'Store A', 5, 6000)], '2026-11-01', '2026-11-30', 6000, new Date());
+    assert.match(first, /\n## Notes\n/);
+    const edited = `${first}Commute for 11/14 still missing.\n`;
+    const fresh = buildPayNote([shift('a', '2026-11-02', '17:00', '22:00', 'Store A', 5, 6000), shift('b', '2026-11-04', '18:00', '23:00', 'Store A', 5, 6300)], '2026-11-01', '2026-11-30', 12300, new Date());
+    const merged = mergePayNote(edited, fresh);
+    assert.match(merged, /2026-11-04/);
+    assert.match(merged, /## Notes\nCommute for 11\/14 still missing\.\n$/);
+    assert.equal(mergePayNote(first, fresh), fresh);
+    assert.equal(mergePayNote(null, fresh), fresh);
+});
+
+test('a pay note saved before the Notes heading keeps every line the plugin did not write', () => {
+    const old = buildPayNote([shift('a', '2026-11-02', '17:00', '22:00', 'Store A', 5, 6000)], '2026-11-01', '2026-11-30', 6000, new Date()).replace(/\n## Notes\n$/, '\n');
+    const fresh = buildPayNote([], '2026-11-01', '2026-11-30', 0, new Date());
+    const merged = mergePayNote(`${old}\nPayslip said ¥5,800.\n`, fresh);
+    assert.match(merged, /## Notes\nPayslip said ¥5,800\.\n$/);
+    assert.equal((merged.match(/\| Store \|/g) || []).length, 0);
+});
+
+test('a store is known by its name or an alias', () => {
+    const settings = { baseWage: 1000, morningWage: 1000, eveningWage: 1000, nightWage: 1250, holidayBonus: 0, commutingAllowance: 0,
+        storeConfigs: [{ id: 'a', name: 'Café Hinata', aliases: ['ひなた'], shortName: 'ひ', colorClass: 'store-0', baseWage: 1150, morningWage: 1150, eveningWage: 1150, nightWage: 1438, holidayBonus: 0, commutingAllowance: 0, wageBands: [] }] };
+    assert.ok(knowsStore(settings as never, 'Café Hinata'));
+    assert.ok(knowsStore(settings as never, 'ひなた'));
+    assert.ok(!knowsStore(settings as never, 'かえで書店'));
 });

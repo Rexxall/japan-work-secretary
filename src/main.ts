@@ -4,11 +4,11 @@ import { tr } from './i18n';
 import { registerBasesViewWhenReady } from './basesSupport';
 import { DEADLINE_VIEW_ID, deadlineViewRegistration } from './deadlineView';
 import { JapanWorkSecretarySettingTab, DEFAULT_SETTINGS, JapanWorkSecretarySettings, migrateIncomeAlerts } from './settings';
-import { JapanWorkSecretaryData, DEFAULT_DATA, RecurringShift, Shift, normalizeStoreConfigs, parseRecurringInstanceId } from './data';
+import { JapanWorkSecretaryData, DEFAULT_DATA, RecurringShift, Shift, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId } from './data';
 import { DashboardView, DASHBOARD_VIEW_TYPE } from './dashboardView';
 import { AIParser, ParsedShiftDraft, draftToShift } from './aiParser';
 import { ShiftReviewModal } from './reviewModal';
-import { buildPayNote, buildShiftsIcs } from './exportShifts';
+import { buildPayNote, buildShiftsIcs, mergePayNote } from './exportShifts';
 import { mergeCssClasses } from './noteClass';
 import { WageCalculator } from './wageCalculator';
 import { CalendarSyncAction, MacCalendarSync } from './macCalendarSync';
@@ -176,6 +176,8 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         for (const shift of this.shiftData.shifts) {
             // Shifts saved before breaks had a status came from a form that asked for the break taken, so an entered break is a confirmed one.
             shift.breakConfirmed ??= shift.breakMinutes !== undefined;
+            // A store removed from settings keeps the pay it was saved with instead of taking the first store's rates.
+            if (!knowsStore(this.settings, shift.storeName) && shift.calculatedWage > 0) continue;
             const result = calculator.calculateShiftWage(shift.date, shift.startTime, shift.endTime, shift.isPaidLeave || false, shift.breakMinutes, shift.storeName, shift.breakConfirmed);
             shift.calculatedHours = result.totalHours;
             shift.calculatedWage = result.wageAmount;
@@ -443,13 +445,13 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         return this.app.vault.getFileByPath(this.exportPath(name));
     }
 
-    private async writeVaultFile(name: string, content: string): Promise<TFile> {
+    private async writeVaultFile(name: string, content: string, merge?: (previous: string) => string): Promise<TFile> {
         const folder = normalizePath(this.settings.exportFolder || DEFAULT_SETTINGS.exportFolder);
         if (!this.app.vault.getFolderByPath(folder)) await this.app.vault.createFolder(folder);
         const path = this.exportPath(name);
         const existing = this.app.vault.getFileByPath(path);
         if (existing) {
-            await this.app.vault.process(existing, () => content);
+            await this.app.vault.process(existing, previous => merge ? merge(previous) : content);
             return existing;
         }
         return this.app.vault.create(path, content);
@@ -461,17 +463,19 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         const shifts = allShifts.filter(shift => !shift.isSample);
         if (shifts.length !== allShifts.length) total = shifts.reduce((sum, shift) => sum + (shift.calculatedWage || 0), 0);
         const name = `Pay ${start} to ${end}.md`;
-        // The note is rewritten each time; classes the user added to it stay.
+        // The tables are rewritten each time; classes the user added and anything under "Notes" stay.
         const previous = this.exportFile(name);
         const fm = previous ? this.app.metadataCache.getFileCache(previous)?.frontmatter : undefined;
         const cssClasses = mergeCssClasses(fm?.cssclasses ?? fm?.cssclass, this.settings.noteCssClass);
-        const file = await this.writeVaultFile(name, buildPayNote(shifts, start, end, total, new Date(), cssClasses));
+        const fresh = buildPayNote(shifts, start, end, total, new Date(), cssClasses);
+        const file = await this.writeVaultFile(name, fresh, previous => mergePayNote(previous, fresh));
         await this.app.workspace.getLeaf(true).openFile(file);
     }
 
-    async exportIcs(allShifts: Shift[]) {
+    async exportIcs(allShifts: Shift[], start?: string, end?: string) {
         const shifts = allShifts.filter(shift => !shift.isSample);
-        const file = await this.writeVaultFile('shifts.ics', buildShiftsIcs(shifts, this.settings.eventTitlePrefix, new Date()));
+        // One file per period, so exporting December does not replace November.
+        const file = await this.writeVaultFile(start && end ? `Shifts ${start} to ${end}.ics` : 'shifts.ics', buildShiftsIcs(shifts, this.settings.eventTitlePrefix, new Date()));
         new Notice(tr(`Saved ${file.path}. Open it to add ${shifts.length === 1 ? 'the shift' : 'the shifts'} to your calendar.`, `已保存 ${file.path}。打开它即可把班次加入日历。`));
     }
 

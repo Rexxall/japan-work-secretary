@@ -1,11 +1,11 @@
-import { ItemView, WorkspaceLeaf, Notice, Menu, requestUrl, Modal, App, setIcon } from 'obsidian';
+import { ItemView, WorkspaceLeaf, Notice, Menu, requestUrl, Modal, App, Platform, setIcon } from 'obsidian';
 import { moment, Moment } from './time';
 import { isZh, tr } from './i18n';
 import JapanWorkSecretaryPlugin, { errorMessage } from './main';
 import { HoursTracker, parseVacationPeriods } from './hoursTracker';
 import { WageCalculator, WageResult } from './wageCalculator';
 import { HolidayUtility } from './holidayUtility';
-import { ExchangeRateSnapshot, Shift, ShiftTemplatePattern, buildRecurringInstanceId, getStoreColorClass, getStoreShortName, getStoreWageBand, normalizeStoreConfigs, parseRecurringInstanceId } from './data';
+import { ExchangeRateSnapshot, Shift, ShiftTemplatePattern, buildRecurringInstanceId, getStoreColorClass, getStoreShortName, getStoreWageBand, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId } from './data';
 import { PolicyExplanationModal } from './policyModal';
 import { appendMixedWeekNote, breakUnconfirmedText } from './ruleNotes';
 
@@ -377,7 +377,8 @@ export class DashboardView extends ItemView {
             const m = moment(s.date);
             return m.isSameOrAfter(start, 'day') && m.isSameOrBefore(end, 'day');
         }).map(s => {
-            // Re-calculate to match newest logic/settings
+            // Re-calculate to match newest logic/settings; a store removed from settings keeps the pay it was saved with.
+            if (!knowsStore(this.plugin.settings, s.storeName) && s.calculatedWage > 0) return { ...s };
             const res = calculator.calculateShiftWage(s.date, s.startTime, s.endTime, s.isPaidLeave, s.breakMinutes, s.storeName, s.breakConfirmed);
             return {
                 ...s,
@@ -991,11 +992,14 @@ export class DashboardView extends ItemView {
             await this.plugin.saveDataStore();
             new Notice(tr('Shift added.', '已加班次。'));
 
-            try {
-                await this.plugin.syncShiftToCalendar(newShift);
-                new Notice(tr('Synced to calendar.', '已同步到日历。'));
-            } catch (e) {
-                new Notice(tr(`Calendar sync failed: ${errorMessage(e)}`, `日历同步失败：${errorMessage(e)}`));
+            // Calendar sync uses macOS Calendar; elsewhere the shift is only saved.
+            if (Platform.isMacOS) {
+                try {
+                    await this.plugin.syncShiftToCalendar(newShift);
+                    new Notice(tr('Synced to calendar.', '已同步到日历。'));
+                } catch (e) {
+                    new Notice(tr(`Calendar sync failed: ${errorMessage(e)}`, `日历同步失败：${errorMessage(e)}`));
+                }
             }
 
             this.render();
@@ -1584,7 +1588,7 @@ class ShiftShareModal extends Modal {
         icsBtn.onClickEvent(async () => {
             const r = range();
             if (!r) return;
-            await this.plugin.exportIcs(this.getShifts(r.start, r.end));
+            await this.plugin.exportIcs(this.getShifts(r.start, r.end), r.start.format('YYYY-MM-DD'), r.end.format('YYYY-MM-DD'));
         });
 
         copyBtn.onClickEvent(async () => {
@@ -1866,11 +1870,14 @@ class EditShiftModal extends Modal {
             await this.plugin.saveDataStore();
             new Notice(tr('Shift updated.', '班次已更新。'));
 
-            try {
-                await this.plugin.syncShiftToCalendar(this.shift);
-                new Notice(tr('Synced to calendar.', '已同步到日历。'));
-            } catch (e) {
-                new Notice(tr(`Calendar sync failed: ${errorMessage(e)}`, `日历同步失败：${errorMessage(e)}`));
+            // Calendar sync uses macOS Calendar; elsewhere the shift is only saved.
+            if (Platform.isMacOS) {
+                try {
+                    await this.plugin.syncShiftToCalendar(this.shift);
+                    new Notice(tr('Synced to calendar.', '已同步到日历。'));
+                } catch (e) {
+                    new Notice(tr(`Calendar sync failed: ${errorMessage(e)}`, `日历同步失败：${errorMessage(e)}`));
+                }
             }
 
             this.close();
@@ -1972,7 +1979,10 @@ class QuickAddShiftModal extends Modal {
         };
 
         const foot = contentEl.createDiv({ cls: 'ap-modal-foot' });
-        foot.createDiv({ cls: 'ap-foot-note', text: tr('Also written to your calendar.', '也已写入日历。') });
+        if (Platform.isMacOS) {
+            const calendar = this.plugin.settings.calendarName.trim() || 'Work';
+            foot.createDiv({ cls: 'ap-foot-note', text: tr(`Saving also adds it to “${calendar}” in macOS Calendar.`, `保存后也会写入 macOS 日历“${calendar}”。`) });
+        }
         const cancelBtn = foot.createEl('button', { text: tr('Cancel', '取消') });
         cancelBtn.onClickEvent(() => this.close());
         saveBtn = foot.createEl('button', { text: tr('Add shift', '加班次'), cls: 'mod-cta' });
@@ -2017,11 +2027,14 @@ class QuickAddShiftModal extends Modal {
             await this.plugin.saveDataStore();
             new Notice(tr('Shift added.', '已加班次。'));
 
-            try {
-                await this.plugin.syncShiftToCalendar(newShift);
-                new Notice(tr('Synced to calendar.', '已同步到日历。'));
-            } catch (e) {
-                new Notice(tr(`Calendar sync failed: ${errorMessage(e)}`, `日历同步失败：${errorMessage(e)}`));
+            // Calendar sync uses macOS Calendar; elsewhere the shift is only saved.
+            if (Platform.isMacOS) {
+                try {
+                    await this.plugin.syncShiftToCalendar(newShift);
+                    new Notice(tr('Synced to calendar.', '已同步到日历。'));
+                } catch (e) {
+                    new Notice(tr(`Calendar sync failed: ${errorMessage(e)}`, `日历同步失败：${errorMessage(e)}`));
+                }
             }
 
             this.close();

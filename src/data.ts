@@ -149,6 +149,12 @@ export function normalizeStoreConfigs(stores?: StoreConfig[]): StoreConfig[] {
     });
 }
 
+/** Whether a store with this name or alias is still in settings. */
+export function knowsStore(settings: WageSettingsFallback, storeName: string): boolean {
+    const name = (storeName || '').trim();
+    return normalizeStoreConfigs(settings.storeConfigs).some(store => store.name === name || store.aliases.includes(name));
+}
+
 export function findStoreConfig(settings: WageSettingsFallback, storeName: string): StoreConfig {
     const normalizedStores = normalizeStoreConfigs(settings.storeConfigs);
     const normalizedName = (storeName || '').trim();
