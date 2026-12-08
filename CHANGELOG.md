@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.2
+
+- **The plugin looks right again.** 1.9.1 lost most of its interface styles when the feedback links were added, so panels, cards and buttons showed up unstyled. They are back.
+
 ## 1.9.1
 
 - Settings end with two links, *Report a problem* and *Suggest a feature*. They open the GitHub issue form with the plugin version, Obsidian version and system filled in; nothing from your vault or settings is sent.
