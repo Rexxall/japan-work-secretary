@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Time card overview (optional).** Settings → Overview look → Time card: the busiest 7 days in h:mm out of 28 h with a stamp saying how long is left, how long the selected day can still take, each shift of those days, and this month's pay split into worked and still ahead. Pick a day in the calendar and the card answers for that day. The original cards stay the default.
+- **Adding a shift is quicker.** The dialog has a date field, so any day can be entered from it, and up to four usual shifts as chips above the form: one tap fills store, times and break. The form starts from the shift usually worked on that weekday. In Chinese the button now reads 记一班 instead of 加班次, which read as overtime.
+- **Calendar capsules show the start hour.** In a sidebar 380 px wide or less, each capsule shows the shift's start hour in the store colour instead of a store name cut in half, and weekdays use one character. Hover still shows the whole shift.
+- **Income compared fairly mid-month.** While a period is under way, the income card compares it with the same number of days of the previous one, not with the whole of it.
+- **Income alerts follow the 2026 lines.** New installs get three alerts, all off, for a student aged 19–22 whose parent claims them: health insurance dependant (under ¥1.5M a year), parent's tax deduction (¥1.59M) and own income tax (¥1.78M). Settings say which year's rules they follow and link the National Tax Agency and Japan Pension Service pages. Saved alerts are never changed; when untouched old defaults (¥88,000 a month, ¥1.03M, ¥1.3M) are found, settings offer *Use current amounts*. The over / close / ok marks follow the interface language.
+- Saving the same pay note again keeps what you wrote under `## Notes`; in older notes, every line the plugin did not write is kept.
+- Shifts of a store removed from settings keep the pay and hours they were saved with instead of taking the first store's rates.
+- `.ics` exports are named by period (`Shifts <start> to <end>.ics`), so a second export no longer overwrites the first.
+- Calendar sync runs only on macOS; on Windows and Linux shifts are saved without a failed-sync notice each time. The dialog says the shift will be written to Calendar when saved, not that it already was.
+- An income alert list you emptied stays empty after a restart.
+
 ## 1.9.2
 
 - **The plugin looks right again.** 1.9.1 lost most of its interface styles when the feedback links were added, so panels, cards and buttons showed up unstyled. They are back.

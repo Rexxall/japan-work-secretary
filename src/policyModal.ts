@@ -12,8 +12,20 @@ const OFFICIAL_LINKS: PolicyLink[] = [
         url: 'https://www.moj.go.jp/isa/applications/procedures/nyuukokukanri07_00003.html'
     },
     {
-        label: '国税庁｜令和7年度税制改正による所得税の基礎控除の見直し等について',
-        url: 'https://www.nta.go.jp/users/gensen/2025kiso/index.htm'
+        label: '国税庁｜令和８年度税制改正による所得税の基礎控除の引上げ等について',
+        url: 'https://www.nta.go.jp/users/gensen/2026kiso/index.htm'
+    },
+    {
+        label: '国税庁｜No.1177 特定親族特別控除',
+        url: 'https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1177.htm'
+    },
+    {
+        label: '日本年金機構｜19歳以上23歳未満の方の被扶養者認定における年間収入要件が変わります',
+        url: 'https://www.nenkin.go.jp/oshirase/taisetu/2025/202508/0819.html'
+    },
+    {
+        label: '厚生労働省｜パート・アルバイトの方への社会保険の適用について',
+        url: 'https://www.mhlw.go.jp/tekiyoukakudai/seido/tanjikan/'
     },
     {
         label: '国税庁｜租税条約に基づく留学生の免税（質疑応答）',
@@ -53,7 +65,7 @@ export class PolicyExplanationModal extends Modal {
         income.createEl('h3', { text: tr('2. Income alerts', '2. 收入提醒') });
         const incomeList = income.createEl('ul');
         incomeList.createEl('li', { text: tr('Thresholds for income tax, resident tax, social insurance and dependants change from year to year and depend on your situation.', '所得税、住民税、社保和扶养的门槛每年会变，也因人而异。') });
-        incomeList.createEl('li', { text: tr('The plugin has no built-in tax rules. Enter the amounts from this year\'s official guidance in Settings → Income alerts.', '本插件不内置税务规则。请按今年的官方说明，在 设置 → 收入提醒 填金额。') });
+        incomeList.createEl('li', { text: tr('The plugin does not work out tax. The suggested alerts follow the 2026 lines for a student aged 19–22 whose parent claims them; change them in Settings → Income alerts.', '本插件不计算税额。建议的提醒按 2026 年、19–22 岁、由父母扶养的学生的线给出；在 设置 → 收入提醒 里改。') });
 
         const links = container.createDiv({ cls: 'policy-section' });
         links.createEl('h3', { text: tr('Official sources (Japanese)', '官方出处（日文）') });

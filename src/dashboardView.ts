@@ -1558,7 +1558,7 @@ export class DashboardView extends ItemView {
         const item = container.createDiv({ cls: 'jws-meter-item' });
         const top = item.createDiv({ cls: 'ap-split jws-meter-top' });
         top.createSpan({ text: label });
-        top.createSpan({ cls: `ap-pill ${tone}`, text: status === 'danger' ? 'over' : status === 'near' ? 'close' : 'ok' });
+        top.createSpan({ cls: `ap-pill ${tone}`, text: status === 'danger' ? tr('over', '超过') : status === 'near' ? tr('close', '接近') : tr('ok', '未到') });
         // The text shows the real share, the bar stops at full.
         const percent = Math.round((current / wall) * 100);
         const meter = item.createDiv({ cls: `ap-meter ${tone}` });

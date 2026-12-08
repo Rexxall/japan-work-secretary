@@ -247,7 +247,8 @@
 	.japan-work-dashboard .jws-shift-store,
 	.japan-work-dashboard .jws-shift-time,
 	.japan-work-dashboard .jws-shift-synced { display: none; }
-	.japan-work-dashboard .jws-shift-start { display: inline; font-weight: 600; color: var(--jws-store); font-variant-numeric: tabular-nums; }
+	/* The hour is the only text left, so it leans toward the text colour: pale store colours (cyan, orange) stay readable in light themes. */
+	.japan-work-dashboard .jws-shift-start { display: inline; font-weight: 600; color: color-mix(in srgb, var(--jws-store) 60%, var(--text-normal)); font-variant-numeric: tabular-nums; }
 }
 
 .japan-work-dashboard .jws-shift-synced {
@@ -482,13 +483,14 @@
 /* Time card look (Settings → Overview look). The plugin's own object: a punched time card with one red stamp.
    The red is the plugin's colour and only marks the stamp and the title tick; everything else follows the theme. */
 .japan-work-dashboard .jws-timecard {
-	--jws-stamp: #b42318;
+	/* Mixed toward the theme's text colour so the stamp keeps its contrast on tinted or unusual card backgrounds. */
+	--jws-stamp: color-mix(in srgb, #b42318 85%, var(--text-normal));
 	--jws-card-font: "Futura", "Avenir Next", "Helvetica Neue", var(--ap-font);
 	position: relative;
 	padding-top: 22px;
 	grid-column: 1 / -1;
 }
-.theme-dark .japan-work-dashboard .jws-timecard { --jws-stamp: #f07a6c; }
+.theme-dark .japan-work-dashboard .jws-timecard { --jws-stamp: color-mix(in srgb, #f07a6c 85%, var(--text-normal)); }
 .japan-work-dashboard .jws-tc-slot {
 	position: absolute;
 	top: 9px;
@@ -512,7 +514,7 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	font: 500 10px/14px var(--jws-card-font);
+	font: 500 11px/14px var(--jws-card-font);
 	letter-spacing: 0.3em;
 	text-transform: uppercase;
 	color: var(--text-normal);
@@ -540,7 +542,7 @@
 }
 .japan-work-dashboard .jws-tc-figure { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .japan-work-dashboard .jws-tc-big {
-	font-size: clamp(34px, 22cqi, 56px);
+	font-size: clamp(34px, 18cqi, 56px);
 	line-height: 1;
 	font-weight: 700;
 	font-variant-numeric: tabular-nums;
@@ -579,7 +581,9 @@
 .japan-work-dashboard .jws-tc-store { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .japan-work-dashboard .jws-tc-store span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .japan-work-dashboard .jws-tc-store .jws-store-swatch { flex: none; }
-.japan-work-dashboard .jws-tc-empty { padding: 6px 0; border-top: 1px dashed var(--ap-sep); font: var(--ap-callout); color: var(--ap-label-3); }
+.japan-work-dashboard .jws-tc-empty { padding: 6px 0; border-top: 1px dashed var(--ap-sep); font: var(--ap-callout); color: var(--ap-label-2); }
+/* The head already ends in a rule; a dashed one right under it would double it. */
+.japan-work-dashboard .jws-tc-rows > :first-child { border-top: 0; }
 .japan-work-dashboard .jws-tc-foot {
 	display: flex;
 	flex-wrap: wrap;
@@ -595,7 +599,7 @@
 .japan-work-dashboard .jws-tc-pay { font: var(--ap-title-3); font-variant-numeric: tabular-nums; }
 .japan-work-dashboard .jws-tc-split { display: flex; flex-wrap: wrap; gap: 2px 10px; font: var(--ap-subhead); }
 .japan-work-dashboard .jws-tc-ahead { color: var(--ap-label-2); }
-/* At 290 px the time column goes first; date, store and hours stay. */
+/* In a 290 px sidebar the big number steps down so the stamp stays on its line. */
 @container (max-width: 250px) {
 	.japan-work-dashboard .jws-tc-big { font-size: 34px; }
 }

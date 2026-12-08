@@ -10,7 +10,7 @@ import { watchSettingGroups } from './settingGroups';
 import JapanWorkSecretaryPlugin from './main';
 import { StoreConfig, cloneDefaultStoreConfigs, normalizeStoreConfigs } from './data';
 
-import { DEFAULT_INCOME_ALERTS, IncomeAlert } from './incomeAlerts';
+import { DEFAULT_INCOME_ALERTS, INCOME_ALERT_SOURCES, INCOME_RULES_YEAR, IncomeAlert, countOutdatedAlerts, replaceOutdatedAlerts } from './incomeAlerts';
 export { DEFAULT_INCOME_ALERTS, migrateIncomeAlerts } from './incomeAlerts';
 export type { IncomeAlert } from './incomeAlerts';
 
@@ -278,6 +278,28 @@ export class JapanWorkSecretarySettingTab extends PluginSettingTab {
 			},
 			{
 				type: 'group',
+				items: [
+					{
+						name: tr(`${INCOME_RULES_YEAR} rules`, `按 ${INCOME_RULES_YEAR} 年规则`),
+						desc: this.incomeSourcesDesc(),
+						aliases: ['tax', 'dependant', '扶养', '所得税', '社保']
+					},
+					{
+						name: tr('Older default amounts', '旧的默认金额'),
+						desc: tr('¥88,000 a month, ¥1.03M and ¥1.3M a year are the lines before 2026. Updating keeps what you renamed or changed.', '每月 8.8 万、每年 103 万和 130 万是 2026 年以前的线。改成现行值时，你改过名字或金额的提醒不动。'),
+						visible: () => countOutdatedAlerts(settings.incomeAlerts) > 0,
+						render: (setting: Setting) => {
+							setting.addButton(button => button.setButtonText(tr('Use current amounts', '改成现行值')).onClick(() => {
+								settings.incomeAlerts = replaceOutdatedAlerts(settings.incomeAlerts);
+								void this.saveAndUpdate();
+								this.plugin.refreshDashboards();
+							}));
+						}
+					}
+				]
+			},
+			{
+				type: 'group',
 				heading: tr('Hour limits', '工时上限'),
 				items: [
 					{ name: tr('Long vacations (8 hours a day)', '长假（每天 8 小时）'), desc: tr('One period per line, such as 2026-08-01~2026-09-30. These days are checked against 8 hours each instead of the 28-hour week; a week that mixes term and vacation days counts all its hours toward 28. Use the dates in your school calendar; days you simply have no class do not count.', '每行一段，例如 2026-08-01~2026-09-30。这些日子按每天 8 小时检查，不按每周 28 小时；学期日和长假日混在一起的一周，全部工时都算进 28 小时。请按学校校历填写，只是没课的日子不算长假。'), control: { type: 'textarea', key: 'vacationPeriods', placeholder: '2026-08-01~2026-09-30' } }
@@ -300,6 +322,20 @@ export class JapanWorkSecretarySettingTab extends PluginSettingTab {
 				render: setting => this.renderFeedback(setting)
 			}
 		];
+	}
+
+	/** The official pages behind the defaults, and who they are for. */
+	private incomeSourcesDesc(): DocumentFragment {
+		const frag = createFragment();
+		frag.appendText(tr(
+			'Defaults are for a student aged 19–22 whose parent claims them, earning wages only. Other ages, a spouse, or no parent in Japan claiming you: the lines differ, so check these pages: ',
+			'默认值按“19–22 岁、由父母扶养、只有打工收入的学生”。其他年龄、配偶，或者在日本没人扶养你，线都不同，请看这几页：'
+		));
+		INCOME_ALERT_SOURCES.forEach((source, index) => {
+			if (index) frag.appendText(' · ');
+			frag.createEl('a', { text: source.label, href: source.url });
+		});
+		return frag;
 	}
 
 	/** The last row: report a problem or suggest a feature on GitHub, with only the three versions in the link. */

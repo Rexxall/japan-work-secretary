@@ -1,7 +1,7 @@
 // Data saved by 1.1.x (the shape of a real file, every value made up) loads without loss.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { migrateIncomeAlerts } from '../src/incomeAlerts';
+import { DEFAULT_INCOME_ALERTS, countOutdatedAlerts, migrateIncomeAlerts, replaceOutdatedAlerts } from '../src/incomeAlerts';
 import { getStoreWageBand, normalizeStoreConfigs } from '../src/data';
 
 test('1.1.x on/off switches become the three income alerts, keeping which were on', () => {
@@ -34,4 +34,45 @@ test('1.1.x stores with a dated raise keep the old rate before the date and the 
 test('an alert list the user emptied stays empty', () => {
     assert.deepEqual(migrateIncomeAlerts({ incomeAlerts: [] }), []);
     assert.equal(migrateIncomeAlerts({}).length, 3);
+});
+
+test('a new install gets the 2026 lines, all off', () => {
+    const alerts = migrateIncomeAlerts({});
+    assert.deepEqual(alerts.map(a => [a.amount, a.period, a.enabled]), [[1500000, 'annual', false], [1590000, 'annual', false], [1780000, 'annual', false]]);
+    assert.equal(countOutdatedAlerts(alerts), 0);
+});
+
+test('saved old defaults load unchanged, and only the button replaces them', () => {
+    const saved = [
+        { label: 'Monthly income alert', amount: 88000, period: 'monthly' as const, enabled: true },
+        { label: 'Annual income alert 1', amount: 1030000, period: 'annual' as const, enabled: false },
+        { label: '年收入提醒 2', amount: 1300000, period: 'annual' as const, enabled: true }
+    ];
+    const loaded = migrateIncomeAlerts({ incomeAlerts: saved.map(a => ({ ...a })) });
+    assert.deepEqual(loaded, saved);
+    assert.equal(countOutdatedAlerts(loaded), 3);
+    const replaced = replaceOutdatedAlerts(loaded);
+    assert.deepEqual(replaced.map(a => [a.amount, a.enabled]), [[1590000, false], [1780000, false], [1500000, true]]);
+    assert.equal(replaced[2].label, DEFAULT_INCOME_ALERTS[0].label);
+    assert.equal(countOutdatedAlerts(replaced), 0);
+});
+
+test('alerts the user renamed or re-priced are not offered for replacement and stay put', () => {
+    const saved = [
+        { label: 'Dad 103', amount: 1030000, period: 'annual' as const, enabled: true },
+        { label: 'Annual income alert 2', amount: 1250000, period: 'annual' as const, enabled: true },
+        { label: 'Own income tax', amount: 1780000, period: 'annual' as const, enabled: true },
+        { label: 'Annual income alert 1', amount: 1030000, period: 'annual' as const, enabled: true }
+    ];
+    assert.equal(countOutdatedAlerts(saved), 1);
+    const replaced = replaceOutdatedAlerts(saved);
+    assert.deepEqual(replaced.slice(0, 3), saved.slice(0, 3));
+    // 1.78M is already there, so only the parent's line is added.
+    assert.deepEqual(replaced.slice(3).map(a => [a.amount, a.enabled]), [[1590000, true]]);
+});
+
+test('1.1.x switches keep the amounts they stood for', () => {
+    const alerts = migrateIncomeAlerts({ taxWall103k: true });
+    assert.deepEqual(alerts.map(a => [a.amount, a.enabled]), [[88000, false], [1030000, true], [1300000, false]]);
+    assert.equal(countOutdatedAlerts(alerts), 3);
 });
