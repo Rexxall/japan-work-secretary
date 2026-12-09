@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.png">
-  <img src="assets/readme/hero-light.png" width="100%" alt="Japan Work Secretary: a time card for 11/23 to 11/29 showing 27 of 28 hours, stamped 1 h left, with the peak-7-days chart printed on it.">
+  <img src="assets/readme/hero-light.png" width="100%" alt="Japan Work Secretary: stay under 28 hours in any 7 days, with pay worked out like your payslip. A time card for 11/23 to 11/29 shows 27 of 28 hours, the bar chart of those 7 days and a 1 h left stamp.">
 </picture>
 
 <p align="center"><a href="https://community.obsidian.md/plugins/japan-work-secretary"><b>Install from Obsidian</b></a> · <a href="https://rexxall.github.io/#japan-work-secretary">See how it works</a></p>
@@ -56,7 +56,7 @@ Double-click a day or press **Add shift**. Your usual shifts sit above the form 
   <img src="assets/readme/timecard-light.jpg" width="600" alt="Time card for 12/3 to 12/9: 27:00 of 28 h, stamped 1:00 left, today can still take 1 h, the five shifts of those days, and this month's ¥64,890 split into worked and ahead">
 </picture>
 
-*Settings → Overview look → Time card.* The busiest 7 days in h:mm out of 28 h, a stamp with what is left, how long the selected day can still take, each shift of those days, and this month's pay split into worked and still ahead. Pick a day in the calendar and the card answers for that day. The cards stay the default.
+*Settings → Japan Work Secretary → Overview look → Time card.* The busiest 7 days in h:mm out of 28 h, a stamp with what is left, how long the selected day can still take, each shift of those days, and this month's pay split into worked and still ahead. Pick a day in the calendar and the card answers for that day. The cards stay the default.
 
 **Schedule, pay and limits**
 
@@ -95,14 +95,14 @@ Double-click a day or press **Add shift**. Your usual shifts sit above the form 
 <details>
 <summary><b>Reading a roster with AI</b></summary>
 
-<img src="docs/screenshots/read-shifts.jpg" width="900" alt="Check list of three shifts read from a message: pay for each, the hours with the break deducted, and two rows that would go over 28 hours in 7 days">
+<img src="docs/screenshots/read-shifts.jpg" width="900" alt="Check list of three shifts read from selected text: hours and pay on each row, one row with its hours after the break, and two rows that would go over 28 hours in 7 days">
 
 *Shifts the AI found open in a check list. Fix a date or time, untick a row, see which rows would break the 28-hour rule. Nothing is saved until you press Save.*
 
 - **Progress, Cancel and Retry.** While a roster is read, a notice shows the step; *Cancel* drops the reply. On failure it says why (no key, key rejected, out of balance, model not found, no reply in time) and offers *Retry*, or *Open settings* when the key is missing or rejected.
 - With several images, the ones that worked still reach the check list; the notice names the ones that did not.
 
-<img src="docs/screenshots/ai-settings.jpg" width="900" alt="AI service settings: provider, API key picked from the Keychain with Check, and the model menu with recommended picks first">
+<img src="docs/screenshots/ai-settings.jpg" width="900" alt="AI service settings: OpenAI as provider, an API key row with Link and Check buttons, and the model picker on gpt-6-luna with recommended models first">
 
 - **Providers:** OpenAI (default, `gpt-6-luna`), Anthropic, Gemini, DeepSeek, OpenRouter, Qwen, Kimi, Zhipu, SiliconFlow, Ollama, LM Studio, any OpenAI-compatible server, and Claude Code or Codex on this computer. Claude Code and Codex read text only; for roster photos, pick an API provider and a model that reads images.
 - **One key for every plugin:** the key is picked from *Settings → Keychain* under a shared name, so a key saved once serves every plugin that uses this provider.
