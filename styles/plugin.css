@@ -269,6 +269,14 @@
 }
 
 .japan-work-dashboard .jws-week-cell { min-height: 260px; }
+.japan-work-dashboard .jws-week-dow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.japan-work-dashboard .jws-week-date { margin-inline-start: 0.3em; font-variant-numeric: tabular-nums; }
+/* Narrow sidebar: one-character weekday over the bare date number, each on its own line. */
+@container (max-width: 380px) {
+	.japan-work-dashboard .jws-week-dow { display: flex; flex-direction: column; align-items: center; line-height: 1.3; }
+	.japan-work-dashboard .jws-week-date { margin-inline-start: 0; }
+	.japan-work-dashboard .jws-week-date-unit { display: none; }
+}
 
 /* Manage tab */
 .japan-work-dashboard .jws-grid {

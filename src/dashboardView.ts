@@ -997,11 +997,18 @@ export class DashboardView extends ItemView {
         const endOfWeek = this.currentViewDate.clone().endOf('isoWeek');
         const shifts = this.getShiftsInRange(startOfWeek, endOfWeek);
 
+        const short = moment.weekdaysShort();
+        const min = moment.weekdaysMin();
         let curr = startOfWeek.clone();
         while (curr.isSameOrBefore(endOfWeek, 'day')) {
             const capturedDate = curr.clone();
             const column = weekGrid.createDiv({ cls: 'jws-week-col' });
-            column.createDiv({ cls: 'jws-cal-dow', text: capturedDate.format(tr('ddd D', 'ddd D日')) });
+            // Weekday and date are separate pieces so a narrow column stacks them instead of breaking "周一" in half.
+            const dow = column.createDiv({ cls: 'jws-cal-dow jws-week-dow' });
+            dow.createSpan({ cls: 'jws-dow-short', text: short[capturedDate.day()] });
+            dow.createSpan({ cls: 'jws-dow-min', text: min[capturedDate.day()].replace(/^周/, '') });
+            dow.createSpan({ cls: 'jws-week-date', text: capturedDate.format('D') });
+            dow.createSpan({ cls: 'jws-week-date-unit', text: tr('', '日') });
 
             const cell = column.createDiv({ cls: 'jws-day jws-week-cell' });
             if (capturedDate.isSame(this.selectedDate, 'day')) cell.addClass('is-selected');
