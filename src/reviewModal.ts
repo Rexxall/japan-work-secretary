@@ -111,7 +111,7 @@ export class ShiftReviewModal extends Modal {
                 info.createSpan({ cls: own ? 'ap-pill jws-review-name' : 'ap-pill is-warn jws-review-name', text: row.matchedName, attr: { title: `${row.matchedName} · ${own ? tr('name read on the roster', '班表上读到的名字') : tr('not one of your roster names', '不是你设置的名字')}` } });
             }
             const problem = shiftTimeProblem(row);
-            if (problem) info.createSpan({ cls: 'ap-pill is-warn', text: problem === 'empty' ? tr('Start and end are the same', '开始和结束一样') : tr(`Check the times: ${row.startTime}–${row.endTime}`, `核对时间：${row.startTime}–${row.endTime}`) });
+            if (problem) info.createSpan({ cls: 'ap-pill is-warn jws-review-problem', text: problem === 'empty' ? tr('Start and end are the same', '开始和结束一样') : tr(`Check the times: ${row.startTime}–${row.endTime}`, `核对时间：${row.startTime}–${row.endTime}`) });
             const wage = calculator.calculateShiftWage(row.date, row.startTime, row.endTime, false, undefined, row.storeName);
             if (problem !== 'unreadable') info.createSpan({ cls: 'ap-num', text: `${wage.totalHours.toFixed(2)} h · ¥${Math.round(wage.wageAmount).toLocaleString()}` });
             if (wage.ifBreak) info.createSpan({ cls: 'ap-pill is-warn ap-num', text: tr(`${wage.ifBreak.totalHours.toFixed(2)} h with break`, `扣休息 ${wage.ifBreak.totalHours.toFixed(2)} 小时`), attr: { title: breakUnconfirmedText(wage.ifBreak) } });

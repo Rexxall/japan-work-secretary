@@ -444,6 +444,7 @@
 .jws-review-modal .jws-review-fields :is(input, select) { width: 100%; min-width: 0; }
 .jws-review-modal .jws-review-info { grid-column: 2; display: flex; flex-wrap: wrap; gap: var(--size-4-2); align-items: center; font-size: var(--font-ui-small); color: var(--text-muted); }
 .jws-review-modal .jws-review-name { display: block; flex: 0 1 auto; min-width: 0; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jws-review-modal .jws-review-problem { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
 	.jws-review-modal .jws-review-fields { grid-template-columns: 1fr 1fr; }
 }
