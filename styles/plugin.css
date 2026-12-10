@@ -664,3 +664,39 @@
 	outline: 2px solid var(--background-modifier-border-focus);
 	outline-offset: 2px;
 }
+
+/* Hours at other workplaces: the dialog, and the printed sheet */
+.jws-modal.jws-declaration-dialog .setting-item { align-items: center; }
+.ap .jws-declaration-date {
+  height: var(--input-height); padding: 0 var(--size-4-2); border: 0; border-radius: var(--ap-r-field);
+  box-shadow: var(--ap-hair); background-color: var(--ap-page); color: var(--text-normal);
+  font-family: var(--font-interface); font-size: var(--font-ui-small); font-variant-numeric: tabular-nums;
+}
+/* Short rows in a narrow pane: the table scrolls sideways instead of wrapping every cell */
+.jws-hours-sheet.markdown-rendered table :is(th, td),
+.jws-hours-sheet .cm-table-widget table :is(th, td) { white-space: nowrap; }
+.jws-hours-sheet.markdown-rendered table td:last-child,
+.jws-hours-sheet .cm-table-widget table td:last-child { min-width: 7em; white-space: normal; }
+@media print {
+  /* Obsidian's PDF export: specific enough to beat its own print table rules */
+  .print .jws-hours-sheet { padding-bottom: 0; font-size: 9.5pt; }
+  .print .jws-hours-sheet h1 { margin: 0 0 6pt; font-size: 15pt; }
+  .print .jws-hours-sheet :is(p, li) { break-inside: avoid; }
+  .print .jws-hours-sheet p { margin: 4pt 0; }
+  .print .jws-hours-sheet ul { margin: 4pt 0; }
+  .print .jws-hours-sheet.markdown-rendered table { margin: 6pt 0; }
+  .print .jws-hours-sheet a { color: inherit; text-decoration: none; }
+  /* Never wider than the page: fixed columns, long store names wrap in the header only */
+  .print .jws-hours-sheet table { width: 100%; table-layout: fixed; }
+  .print .jws-hours-sheet table tr { break-inside: avoid; }
+  .print .jws-hours-sheet.markdown-rendered table :is(th, td) {
+    overflow: hidden; min-width: 0; padding: 0 2pt; font-size: 8pt; line-height: 1.25; white-space: nowrap;
+  }
+  .print .jws-hours-sheet.markdown-rendered table th { font-size: 8pt; vertical-align: bottom; white-space: normal; overflow-wrap: anywhere; }
+  .print .jws-hours-sheet table th:first-child { width: 54pt; }
+  .print .jws-hours-sheet table th:nth-last-child(4),
+  .print .jws-hours-sheet table th:nth-last-child(3) { width: 28pt; }
+  .print .jws-hours-sheet table th:nth-last-child(2) { width: 104pt; }
+  .print .jws-hours-sheet table th:last-child { width: 76pt; }
+  .print .jws-hours-sheet.markdown-rendered table td:nth-last-child(2) { white-space: normal; word-break: keep-all; }
+}

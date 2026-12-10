@@ -10,6 +10,10 @@ import { AIParser, ParsedShiftDraft, draftToShift, splitRosterNames } from './ai
 import { ShiftReviewModal, noShiftsMessage } from './reviewModal';
 import { buildPayNote, buildShiftsIcs, mergePayNote } from './exportShifts';
 import { mergeCssClasses } from './noteClass';
+import { buildDeclarationNote, declarationFileName, mergeDeclarationNote, numberedFileName, resaveTarget, storeNameResolver } from './declaration';
+import { DeclarationModal } from './declarationModal';
+import { expandShiftsInRange } from './shiftRange';
+import { parseVacationPeriods } from './hoursTracker';
 import { WageCalculator } from './wageCalculator';
 import { CalendarSyncAction, MacCalendarSync } from './macCalendarSync';
 import {
@@ -122,6 +126,12 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             id: 'sync-all-to-calendar',
             name: tr('Rewrite all shifts in macOS Calendar', '在 macOS 日历里重写全部班次'),
             callback: () => void this.syncAllShifts()
+        });
+
+        this.addCommand({
+            id: 'create-hours-declaration',
+            name: tr('Save hours at other workplaces for one employer', '为一家店生成其他打工地点的工时申报'),
+            callback: () => new DeclarationModal(this.app, this).open()
         });
 
         this.addCommand({
@@ -471,6 +481,40 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         const cssClasses = mergeCssClasses(fm?.cssclasses ?? fm?.cssclass, this.settings.noteCssClass);
         const fresh = buildPayNote(shifts, start, end, total, new Date(), cssClasses);
         const file = await this.writeVaultFile(name, fresh, previous => mergePayNote(previous, fresh));
+        await this.app.workspace.getLeaf(true).openFile(file);
+    }
+
+    /** A Japanese sheet for one employer with the hours at the other workplaces; no pay. */
+    async saveDeclarationNote(employerName: string, start: string, end: string, showOtherNames: boolean) {
+        const stores = normalizeStoreConfigs(this.settings.storeConfigs);
+        const employer = stores.find(store => store.name === employerName) ?? stores[0];
+        // Three days either side so every 7-day window the sheet compares is complete.
+        const shifts = expandShiftsInRange(this.shiftData, this.settings, moment(start, 'YYYY-MM-DD').subtract(3, 'days'), moment(end, 'YYYY-MM-DD').add(3, 'days'))
+            .filter(shift => !shift.isSample);
+        const build = (cssClasses: string[]) => buildDeclarationNote({
+            employer, start, end, shifts, showOtherNames, cssClasses,
+            // Same workplaces as pay: a removed store is its own, empty or unreadable names are the first store.
+            displayName: storeNameResolver(this.settings, this.shiftData.shifts),
+            vacationPeriods: parseVacationPeriods(this.settings.vacationPeriods || []),
+            now: new Date()
+        });
+        const name = declarationFileName(employer.name, start, end);
+        const previous = this.exportFile(name);
+        // Saving again keeps the name and notes the person wrote; a sheet with corrections in it is never replaced.
+        const fm = previous ? this.app.metadataCache.getFileCache(previous)?.frontmatter : undefined;
+        const fresh = build(mergeCssClasses(fm?.cssclasses ?? fm?.cssclass, this.settings.noteCssClass));
+        const saved = new Map<string, string>();
+        for (let n = 1; ; n++) {
+            const path = n === 1 ? name : numberedFileName(name, n);
+            const file = this.exportFile(path);
+            if (!file) break;
+            saved.set(path, await this.app.vault.read(file));
+        }
+        const target = resaveTarget(name, path => saved.get(path) ?? null, fresh);
+        const file = target.created
+            ? await this.writeVaultFile(target.path, target.content)
+            : await this.writeVaultFile(target.path, target.content, current => mergeDeclarationNote(current, fresh) ?? current);
+        if (target.path !== name) new Notice(tr(`${name.replace(/\.md$/, '')} has your own changes, so this sheet was saved in ${target.path.replace(/\.md$/, '')}.`, `${name.replace(/\.md$/, '')} 里有你改过的内容，这次存进 ${target.path.replace(/\.md$/, '')}。`));
         await this.app.workspace.getLeaf(true).openFile(file);
     }
 
