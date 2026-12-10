@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-expect-error: the test shim, aliased to 'obsidian', adds a way to answer requests.
 import { net } from 'obsidian';
-import { AIParser, draftToShift, normalizeOvernight, parseShiftReply, splitRosterNames } from '../src/aiParser';
+import { AIParser, draftToShift, normalizeOvernight, parseShiftReply, shiftTimeProblem, splitRosterNames } from '../src/aiParser';
 import { initialKeep, isOwnRow, noShiftsMessage } from '../src/reviewModal';
 import { WageCalculator } from '../src/wageCalculator';
 import { HoursTracker } from '../src/hoursTracker';
@@ -139,21 +139,26 @@ test('roster names go into the prompt with the matched-name key and the past-mid
     assert.deepEqual(Object.keys(draftToShift(drafts[0])).sort(), ['calculatedHours', 'calculatedWage', 'date', 'endTime', 'id', 'startTime', 'storeName']);
 });
 
-test('times past midnight become next-day times; impossible ones are dropped', () => {
+test('times past midnight become next-day times; times already readable and impossible ones are left as read', () => {
     const row = (startTime: string, endTime: string, date = '2026-12-12') => ({ date, startTime, endTime, storeName: 'A' });
     assert.deepEqual(normalizeOvernight(row('22:00', '25:00')), row('22:00', '01:00'));
     assert.deepEqual(normalizeOvernight(row('25:00', '26:30')), row('01:00', '02:30', '2026-12-13'));
-    assert.deepEqual(normalizeOvernight(row('20:00', '24:00')), row('20:00', '00:00'));
     assert.deepEqual(normalizeOvernight(row('24:30', '28:00', '2026-12-31')), row('00:30', '04:00', '2027-01-01'));
     assert.deepEqual(normalizeOvernight(row('25:00', '02:00')), row('01:00', '02:00', '2026-12-13'));
-    // Ordinary times, including the old 22:00-02:00 way of writing it, pass through untouched.
-    const plain = row('22:00', '02:00');
-    assert.equal(normalizeOvernight(plain), plain);
-    assert.equal(normalizeOvernight(row('48:00', '50:00')), null);
-    assert.equal(normalizeOvernight(row('10:00', '35:00')), null);
-    assert.equal(normalizeOvernight(row('12:60', '13:00')), null);
+    assert.deepEqual(normalizeOvernight(row('24:00', '26:00')), row('00:00', '02:00', '2026-12-13'));
+    // Times the wage calculator already reads, 24:00 included, pass through untouched.
+    for (const plain of [row('22:00', '02:00'), row('20:00', '24:00'), row('00:00', '24:00'), row('24:00', '08:00')]) assert.equal(normalizeOvernight(plain), plain);
+    // Rows that cannot become a real shift come back as read, and are flagged.
+    for (const odd of [row('48:00', '50:00'), row('10:00', '35:00'), row('12:60', '13:00'), row('09:00', '33:00'), row('25:00', '01:00'), row('47:00', '47:30')]) {
+        assert.equal(normalizeOvernight(odd), odd);
+        assert.equal(shiftTimeProblem(odd), 'unreadable');
+    }
+    assert.equal(shiftTimeProblem(row('09:00', '09:00')), 'empty');
+    assert.equal(shiftTimeProblem(row('24:00', '00:00')), 'empty');
+    assert.equal(shiftTimeProblem(row('00:00', '24:00')), null);
+    assert.equal(shiftTimeProblem(row('22:00', '01:00')), null);
     const drafts = parseShiftReply('[{"date":"2026-12-12","startTime":"22:00","endTime":"25:00","storeName":"A"},{"date":"2026-12-12","startTime":"25:00","endTime":"26:30","storeName":"A"},{"date":"2026-12-12","startTime":"9:00","endTime":"49:00","storeName":"A"}]', n => n);
-    assert.deepEqual(drafts.map(d => `${d.date} ${d.startTime}-${d.endTime}`), ['2026-12-12 22:00-01:00', '2026-12-13 01:00-02:30']);
+    assert.deepEqual(drafts.map(d => `${d.date} ${d.startTime}-${d.endTime}`), ['2026-12-12 22:00-01:00', '2026-12-13 01:00-02:30', '2026-12-12 09:00-49:00']);
 });
 
 test('a 22:00-25:00 shift gets real hours, late-night pay and counts toward 28 hours', () => {

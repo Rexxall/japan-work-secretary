@@ -16,28 +16,76 @@ export interface ParsedShiftDraft {
 const HHMM = /^(\d{2}):(\d{2})$/;
 
 /**
- * Rosters in Japan write late shifts past midnight as 25:00 or 26:30. Those become times on the next day:
- * a start of 24:00 or later moves the shift to the next date, an end of 24:00 or later becomes the early-morning
- * time (the wage calculator already treats an end before the start as the next day). Rows with an hour above 47,
- * minutes above 59, or a length over 24 hours return null. Times that are already 00:00–23:59 are returned as is.
+ * Minutes from the start of the date for an HH:mm time, or null when the wage calculator cannot read it:
+ * hours 00–23 with minutes 00–59, and exactly 24:00 (midnight at the end of the day), are the times it reads.
  */
-export function normalizeOvernight<T extends { date: string; startTime: string; endTime: string }>(draft: T): T | null {
+function readableMinutes(time: string): number | null {
+    const match = HHMM.exec(time);
+    if (!match) return null;
+    const [h, m] = [Number(match[1]), Number(match[2])];
+    if (m > 59) return null;
+    if (h < 24) return h * 60 + m;
+    return h === 24 && m === 0 ? 1440 : null;
+}
+
+/** The YYYY-MM-DD date `days` after `date`. */
+function addDays(date: string, days: number): string {
+    if (!days) return date;
+    const [y, mo, d] = date.split('-').map(Number);
+    const day = new Date(Date.UTC(y, mo - 1, d + days));
+    return `${day.getUTCFullYear()}-${String(day.getUTCMonth() + 1).padStart(2, '0')}-${String(day.getUTCDate()).padStart(2, '0')}`;
+}
+
+/** The latest hour a roster's past-midnight notation is taken to mean; 30:00 is 06:00 the next morning. */
+const LATEST_ROSTER_HOUR = 30;
+
+/**
+ * Rosters in Japan write late shifts past midnight as 25:00 or 26:30, which the wage calculator cannot read.
+ * Only those times are rewritten: a start of 24:30 or later moves the shift to the next date, an end past 24:00
+ * becomes the early-morning time (the wage calculator already treats an end before the start as the next day).
+ * Every time the calculator already reads, 24:00 included, is returned as is, as the same object. A row that
+ * cannot be rewritten into a real shift (minutes above 59, hours above 30, no length, a day or more) is also
+ * returned as is, so the review can show what was read and flag it with `shiftTimeProblem`.
+ */
+export function normalizeOvernight<T extends { date: string; startTime: string; endTime: string }>(draft: T): T {
+    if (readableMinutes(draft.startTime) !== null && readableMinutes(draft.endTime) !== null) return draft;
     const start = HHMM.exec(draft.startTime);
     const end = HHMM.exec(draft.endTime);
-    if (!start || !end) return null;
+    if (!start || !end) return draft;
     const [sh, sm, eh, em] = [start[1], start[2], end[1], end[2]].map(Number);
-    if (sm > 59 || em > 59) return null;
-    if (sh < 24 && eh < 24) return draft;
-    if (sh > 47 || eh > 47) return null;
+    if (sm > 59 || em > 59 || sh > LATEST_ROSTER_HOUR || eh > LATEST_ROSTER_HOUR) return draft;
     const s = sh * 60 + sm;
     const raw = eh * 60 + em;
     const e = raw > s ? raw : raw + 1440;
-    if (e - s > 1440) return null;
+    if (e - s <= 0 || e - s >= 1440) return draft;
     const hhmm = (minutes: number) => `${String(Math.floor((minutes % 1440) / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-    const [y, mo, d] = draft.date.split('-').map(Number);
-    const day = new Date(Date.UTC(y, mo - 1, d + Math.floor(s / 1440)));
-    const date = `${day.getUTCFullYear()}-${String(day.getUTCMonth() + 1).padStart(2, '0')}-${String(day.getUTCDate()).padStart(2, '0')}`;
-    return { ...draft, date, startTime: hhmm(s), endTime: hhmm(e) };
+    return { ...draft, date: addDays(draft.date, Math.floor(s / 1440)), startTime: hhmm(s), endTime: hhmm(e) };
+}
+
+/**
+ * Why a row's times cannot be a real shift, or null when they can: `unreadable` for a time the wage calculator
+ * cannot read (12:60, 47:00, 10:00–35:00), `empty` when start and end are the same moment, which counts 0 hours.
+ * Such rows start unticked in the review.
+ */
+export function shiftTimeProblem(draft: { startTime: string; endTime: string }): 'unreadable' | 'empty' | null {
+    const s = readableMinutes(draft.startTime);
+    const raw = readableMinutes(draft.endTime);
+    if (s === null || raw === null) return 'unreadable';
+    // As the wage calculator counts it: an end before the start is on the next day.
+    const e = raw < s ? raw + 1440 : raw;
+    return e === s ? 'empty' : null;
+}
+
+/**
+ * One moment written one way, for comparing shifts: past-midnight times as next-day times, and 24:00 as 00:00
+ * (of the next day for a start). 20:00–24:00 and 20:00–00:00, or a 22:00–25:00 saved by 1.9.2 and the
+ * 22:00–01:00 read now, are the same shift.
+ */
+export function sameMomentKey(shift: { date: string; startTime: string; endTime: string }): string {
+    let { date, startTime, endTime } = normalizeOvernight(shift);
+    if (startTime === '24:00') { date = addDays(date, 1); startTime = '00:00'; }
+    if (endTime === '24:00') endTime = '00:00';
+    return `${date} ${startTime} ${endTime}`;
 }
 
 /** Splits the roster-name setting on commas (ASCII or Japanese/Chinese) and new lines. */
@@ -72,8 +120,7 @@ export function parseShiftReply(reply: string, normalizeStoreName: (name: string
         const draft: ParsedShiftDraft = { date, startTime, endTime, storeName: normalizeStoreName(typeof row.storeName === 'string' ? row.storeName : '') };
         const matchedName = typeof row.matchedName === 'string' ? row.matchedName.trim() : '';
         if (matchedName) draft.matchedName = matchedName;
-        const normalized = normalizeOvernight(draft);
-        if (normalized) drafts.push(normalized);
+        drafts.push(normalizeOvernight(draft));
     }
     return drafts;
 }
@@ -101,7 +148,7 @@ export class AIParser {
 
     private get rosterPrompt(): string {
         return `
-    The roster may list several people. Only output the shifts of ONE person, who appears on it as: ${this.names.map(name => `"${name}"`).join(', ')} (different spellings of the same person).
+    The roster may list several people. Only output the shifts of ONE person, who appears on it as: ${this.names.map(name => JSON.stringify(name)).join(', ')} (different spellings of the same person).
     - Names that only look alike are other people: "田中" is not "田中(大)" or "田中 美咲", "Li" is not "Lin". Skip a row or column unless its name is clearly one of the above.
     - Add the key "matchedName" to every item: the name exactly as written on the roster for that shift.
     - Copy times past midnight as written, for example "25:00" or "26:30"; they may be 24:00 or later.

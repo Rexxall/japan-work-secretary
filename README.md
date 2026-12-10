@@ -123,6 +123,7 @@ Double-click a day or press **Add shift**. Your usual shifts sit above the form 
 | What | Sent to | When |
 |---|---|---|
 | The selected text or the images in the open note | The AI service you chose | Only when you run *Read shifts from selected text* or *Read shifts from images in the current note* |
+| The names in *My name on the roster*, if set | The AI service you chose, with the text or images | Each time a roster is read. A photo of a whole-store roster carries your coworkers' names too, set or not |
 | A model list request, and a balance request where the provider has one | The AI service | Only when you click **Check** or refresh the model list |
 | Shift events | Your local macOS Calendar (AppleScript) | When you sync |
 | Public holiday download | `holidays-jp.github.io` | After startup when the weekly cache is due for refresh |

@@ -1,7 +1,7 @@
 import { App, Modal } from 'obsidian';
 import { tr } from './i18n';
 import type JapanWorkSecretaryPlugin from './main';
-import { ParsedShiftDraft, isRosterNameMatch, splitRosterNames } from './aiParser';
+import { ParsedShiftDraft, isRosterNameMatch, sameMomentKey, shiftTimeProblem, splitRosterNames } from './aiParser';
 import { Shift, normalizeStoreConfigs } from './data';
 import { HoursTracker, parseVacationPeriods } from './hoursTracker';
 import { WageCalculator } from './wageCalculator';
@@ -13,7 +13,8 @@ interface ReviewRow extends ParsedShiftDraft {
 
 /** Same date, times and store as a shift that is already saved. */
 export function isDuplicateShift(existing: Shift[], draft: ParsedShiftDraft): boolean {
-    return existing.some(s => s.date === draft.date && s.startTime === draft.startTime && s.endTime === draft.endTime && s.storeName === draft.storeName);
+    const key = sameMomentKey(draft);
+    return existing.some(s => s.storeName === draft.storeName && ((s.date === draft.date && s.startTime === draft.startTime && s.endTime === draft.endTime) || sameMomentKey(s) === key));
 }
 
 /**
@@ -31,9 +32,9 @@ export function noShiftsMessage(names: string[]): string {
     return tr(`No shifts found for ${names.join(', ')}. Check that “My name on the roster” is written the way the roster writes it.`, `没有找到 ${names.join('、')} 的班次。看一下“我在班表上的名字”是否和班表上的写法一样。`);
 }
 
-/** Rows that start ticked: the user's own, and not already saved. */
+/** Rows that start ticked: the user's own, with times that make a real shift, and not already saved. */
 export function initialKeep(existing: Shift[], draft: ParsedShiftDraft, names: string[]): boolean {
-    return isOwnRow(draft, names) && !isDuplicateShift(existing, draft);
+    return isOwnRow(draft, names) && !shiftTimeProblem(draft) && !isDuplicateShift(existing, draft);
 }
 
 /**
@@ -109,8 +110,10 @@ export class ShiftReviewModal extends Modal {
                 const own = isOwnRow(row, this.names);
                 info.createSpan({ cls: own ? 'ap-pill jws-review-name' : 'ap-pill is-warn jws-review-name', text: row.matchedName, attr: { title: `${row.matchedName} · ${own ? tr('name read on the roster', '班表上读到的名字') : tr('not one of your roster names', '不是你设置的名字')}` } });
             }
+            const problem = shiftTimeProblem(row);
+            if (problem) info.createSpan({ cls: 'ap-pill is-warn', text: problem === 'empty' ? tr('Start and end are the same', '开始和结束一样') : tr(`Check the times: ${row.startTime}–${row.endTime}`, `核对时间：${row.startTime}–${row.endTime}`) });
             const wage = calculator.calculateShiftWage(row.date, row.startTime, row.endTime, false, undefined, row.storeName);
-            info.createSpan({ cls: 'ap-num', text: `${wage.totalHours.toFixed(2)} h · ¥${Math.round(wage.wageAmount).toLocaleString()}` });
+            if (problem !== 'unreadable') info.createSpan({ cls: 'ap-num', text: `${wage.totalHours.toFixed(2)} h · ¥${Math.round(wage.wageAmount).toLocaleString()}` });
             if (wage.ifBreak) info.createSpan({ cls: 'ap-pill is-warn ap-num', text: tr(`${wage.ifBreak.totalHours.toFixed(2)} h with break`, `扣休息 ${wage.ifBreak.totalHours.toFixed(2)} 小时`), attr: { title: breakUnconfirmedText(wage.ifBreak) } });
             if (isDuplicateShift(this.plugin.shiftData.shifts, row)) info.createSpan({ cls: 'ap-pill', text: tr('Already saved', '已存在') });
             if (row.keep) {
