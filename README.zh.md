@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-zh-dark.png">
-  <img src="assets/readme/hero-zh-light.png" width="100%" alt="Japan Work Secretary：任意连续 7 天不超 28 小时，工资按工资条的算法算。一张 11/23–11/29 的工时卡：28 小时里已排 27，这 7 天的柱状图，盖着“1 h left”的章。">
+  <img src="assets/readme/hero-zh-light.png" width="100%" alt="Japan Work Secretary：任意连续 7 天都不超 28 小时，算出的工资和工资条对得上。一张 11/23–11/29 的工时卡：28 小时里已排 27，这 7 天的柱状图，盖着“1 h left”的章。">
 </picture>
 
 <p align="center"><a href="https://community.obsidian.md/plugins/japan-work-secretary"><b>在 Obsidian 里安装</b></a> · <a href="https://rexxall.github.io/#japan-work-secretary">看它怎么用</a></p>
