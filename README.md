@@ -73,7 +73,7 @@ Double-click a day or press **Add shift**. Your usual shifts sit above the form 
 
 **Calendar and pay notes**
 
-- **Sync to macOS Calendar** from the ⋯ menu: smart sync writes only changed shifts, events carry a hidden marker and are updated in place, and events for deleted shifts are removed.
+- **Sync to macOS Calendar** from the ⋯ menu (*Sync new and changed shifts*, *Sync the period shown*): smart sync writes only changed shifts, events carry a hidden marker and are updated in place, and events for deleted shifts are removed.
 - **Export .ics** for Google Calendar, Outlook or a phone, one file per period (`Shifts <start> to <end>.ics`).
 - **Deadline view for Bases.** In a base of application notes (entry sheets, interviews, a residence card renewal), switch the view to *Deadlines*: overdue, today, this week, next week and later, each with the working days left, skipping weekends and Japanese public holidays. Pick a checkbox property such as `submitted` to hide what is done. With Bases turned off nothing changes.
 - **Save pay note:** a Markdown note with every shift, totals by store and overtime, to check against your payslip (給与明細). Saving it again rewrites the tables and keeps what you wrote under `## Notes`.
@@ -134,7 +134,7 @@ Double-click a day or press **Add shift**. Your usual shifts sit above the form 
 #### What the plugin touches
 
 - **Programs** (the directory's "Shell Execution" note): `osascript` on macOS, only to add, update and remove your shift events in Calendar when you add, edit or delete shifts and when you sync. The AppleScript is fixed in the plugin; shift details are passed to it as arguments, never built into a command. If you choose Claude Code or Codex as the AI service, the `claude` or `codex` program on this computer runs only when you read a roster; **Check** just looks for it. No other program is started.
-- **Clipboard: write only.** **Copy** in the export window copies the schedule text. It never reads the clipboard.
+- **Clipboard: write only.** **Copy text** in the export window copies the schedule text. It never reads the clipboard.
 - **Network: three kinds of request, nothing else.** The AI service at the address in your settings, only when you read a roster, click **Check** or refresh the model list; `holidays-jp.github.io` for public holidays; `frankfurter.dev`, or `exchangerate-api.com` if that fails, for the exchange rate. No analytics, no server of ours. *Report a problem* and *Suggest a feature* at the end of settings open a GitHub issue form in your browser with the plugin version, Obsidian version and system filled in.
 
 </details>
