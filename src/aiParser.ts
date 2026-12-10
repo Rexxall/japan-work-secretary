@@ -197,7 +197,7 @@ export class AIParser {
 
     private async generate(content: string | ContentPart[], signal?: AbortSignal): Promise<ParsedShiftDraft[]> {
         const local = !!getProvider(this.slot.provider)?.localAgent;
-        const reply = await this.client.complete(this.slot, { messages: [{ role: 'user', content }], json: true, signal, timeoutMs: local ? 180_000 : 90_000 });
+        const reply = await this.client.complete(this.slot, { messages: [{ role: 'user', content }], json: true, signal, timeoutMs: local ? 180_000 : 90_000, cleanupConversation: true }); // agy would keep the roster text under ~/.gemini
         const provider = this.client.provider(this.slot).name;
         const drafts = parseShiftReply(JSON.stringify(parseJsonArray(reply.text, provider)), name => this.normalizeStoreName(name));
         // Without roster names the result keeps today's shape, whatever the model adds.

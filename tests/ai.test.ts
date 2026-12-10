@@ -202,3 +202,7 @@ test('an empty read keeps the old notice without roster names and points at the 
     assert.match(withNames, /佐藤, サトウ/);
     assert.match(withNames, /My name on the roster/);
 });
+
+test('a roster read by agy on this computer is not left in its conversation history', () => {
+    assert.match(readFileSync('src/aiParser.ts', 'utf8'), /cleanupConversation: true/);
+});

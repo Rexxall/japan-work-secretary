@@ -77,6 +77,7 @@
 - **导出 .ics** 后，可给 Google 日历、Outlook 或手机用。每期一个文件（`Shifts <开始> to <结束>.ics`），后导出的不会覆盖前一期。
 - **Bases 截止日视图。** 在放申请笔记（ES、面试、在留卡更新）的 base 里，把视图换成“截止日”：按已过期、今天、本周、下周、之后分组，每条显示还剩几个工作日，跳过周末和日本节假日。再选一个勾选框属性（比如 `submitted`），已完成的就会隐藏。没开 Bases 时一切照旧。
 - **存工资笔记：** 把每个班次、按店合计和加班写成一篇 Markdown，方便对照工资条（給与明細）。再次保存时只重写表格，`## Notes` 下面你自己写的内容会留着。
+- **给一家店的其他打工地点工时申报：** 运行“为一家店生成其他打工地点的工时申报”，选店和一周或一个月。生成一篇日文申报单（他の勤務先での勤務時間）：这家店的班次、其他各打工地点每天的工时、最忙的连续 7 天对照 28 小时、长假里超过 8 小时的日子，不写工资。打印正好一页 A4。再存一次会保留你填的名字和补充；如果你改过插件写的行，这次就另存成带编号的一份。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/bases-dark.png">
@@ -106,7 +107,7 @@
 
 <img src="docs/screenshots/ai-settings.jpg" width="900" alt="AI 服务设置：服务商选的是 OpenAI，API 密钥一行有“Link…”和“Check”按钮，模型选的是 gpt-6-luna，推荐的模型排在前面">
 
-- **服务商：** OpenAI（默认 `gpt-6-luna`）、Anthropic、Gemini、DeepSeek、OpenRouter、通义千问、Kimi、智谱、硅基流动、Ollama、LM Studio、任何 OpenAI 兼容服务，以及本机的 Claude Code 或 Codex。Claude Code 和 Codex 只能读文字；读排班照片要选 API 服务商和能识图的模型。
+- **服务商：** OpenAI（默认 `gpt-6-luna`）、Anthropic、Gemini、DeepSeek、OpenRouter、通义千问、Kimi、智谱、硅基流动、Ollama、LM Studio、任何 OpenAI 兼容服务，以及本机的 Claude Code、Codex 或 Antigravity（agy，Gemini）。这三个只能读文字；读排班照片要选 API 服务商和能识图的模型。
 - **一把密钥各插件共用：** 密钥从 *设置 → 钥匙串* 里按统一的名字选，存一次，用同一服务商的插件都能用。
 - **检查** 向服务商查询这把密钥能用哪些模型（免费）；服务商提供余额的，也会显示余额。模型菜单把推荐的排在前面。
 
@@ -136,7 +137,7 @@
 
 #### 插件会碰什么
 
-- **会运行的程序** （目录里的“Shell Execution”提示）：macOS 上的 `osascript`，只在新增、修改、删除班次和同步时，用来在“日历”里新增、更新、删除对应的事件。AppleScript 写死在插件里，班次信息作为参数传进去，不会拼成命令。AI 服务选了 Claude Code 或 Codex 时，读排班会运行本机的 `claude` 或 `codex`；**检查** 只确认程序在不在。不启动其他程序。
+- **会运行的程序** （目录里的“Shell Execution”提示）：macOS 上的 `osascript`，只用来在“日历”里新增、更新、删除班次对应的事件：打开了 **把班次写进 macOS 日历** 时新增、修改、删除班次，以及从 ⋯ 菜单同步时。AppleScript 写死在插件里，班次信息作为参数传进去，不会拼成命令。AI 服务选了 Claude Code、Codex 或 Antigravity 时，读排班会运行本机的 `claude`、`codex` 或 `agy`；**检查** 只确认程序在不在。agy 会把每次对话存进 `~/.gemini/antigravity-cli`，插件拿到回答后就按 id 删掉这次排班建的那一条，别的不动；agy 的工作目录是系统临时文件夹里的空文件夹 `rex-ai-kit-agy`。除了这些不启动其他程序。
 - **剪贴板：只写不读。** 导出窗口里的 **复制文字** 会复制排班文字。
 - **网络：只有三类请求。** 读排班、点 **检查** 或刷新模型列表时，发给你在设置里填的 AI 服务地址；从 `holidays-jp.github.io` 下载日本节假日；从 `frankfurter.dev` 下载汇率，失败时改用 `exchangerate-api.com`。没有统计上报，也没有我们自己的服务器。设置最下面的“报告问题”和“功能建议”会在浏览器里打开 GitHub 的问题表单，只预填插件版本、Obsidian 版本和系统。
 
@@ -161,7 +162,7 @@
 - **28 小时检查：** 出入国在留管理厅的留学生工作许可页面写的是“１週について２８時間以内（教育機関の長期休業期間にあっては、１日について８時間以内）”（[来源](https://www.moj.go.jp/isa/applications/procedures/nyuukokukanri07_00003.html)，原记录核对日期为 2026 年 11 月 2 日）。页面没有指定一周从哪天开始，所以插件检查包含所选日期的全部七个连续 7 天窗口，显示其中最大值。带薪休假不计入。
 - **时薪表：** 每家店的时薪表带有 `effectiveFrom` 生效日期；班次使用在当天或之前生效的最新一张表。
 - **日历同步：** 班次指纹只包含事件里显示的信息，改时薪不会重写日历。AppleScript 通过参数接收数据，店名里的引号也能正常处理。
-- **AI 请求** 发给 API 服务商时通过 Obsidian 的 `requestUrl`，密钥放在请求头里，不放进网址。Claude Code 和 Codex 在本机运行，用你自己的登录，不需要密钥。
+- **AI 请求** 发给 API 服务商时通过 Obsidian 的 `requestUrl`，密钥放在请求头里，不放进网址。Claude Code、Codex 和 Antigravity 在本机运行，用你自己的登录，不需要密钥。
 
 </details>
 

@@ -77,6 +77,7 @@ Double-click a day or press **Add shift**. Your usual shifts sit above the form 
 - **Export .ics** for Google Calendar, Outlook or a phone, one file per period (`Shifts <start> to <end>.ics`).
 - **Deadline view for Bases.** In a base of application notes (entry sheets, interviews, a residence card renewal), switch the view to *Deadlines*: overdue, today, this week, next week and later, each with the working days left, skipping weekends and Japanese public holidays. Pick a checkbox property such as `submitted` to hide what is done. With Bases turned off nothing changes.
 - **Save pay note:** a Markdown note with every shift, totals by store and overtime, to check against your payslip (給与明細). Saving it again rewrites the tables and keeps what you wrote under `## Notes`.
+- **Hours at other workplaces for one employer:** run *Save hours at other workplaces for one employer*, pick the store and a week or a month. The note is a Japanese sheet (他の勤務先での勤務時間) with this store's shifts, the hours at every other workplace day by day, the busiest 7 days against 28 hours and long-vacation days over 8 hours, and no pay. It fits on one A4 page when printed. Saving it again keeps the name and notes you added; if you corrected a line the plugin wrote, the sheet goes into a numbered copy instead.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/bases-dark.png">
@@ -104,7 +105,7 @@ Double-click a day or press **Add shift**. Your usual shifts sit above the form 
 
 <img src="docs/screenshots/ai-settings.jpg" width="900" alt="AI service settings: OpenAI as provider, an API key row with Link and Check buttons, and the model picker on gpt-6-luna with recommended models first">
 
-- **Providers:** OpenAI (default, `gpt-6-luna`), Anthropic, Gemini, DeepSeek, OpenRouter, Qwen, Kimi, Zhipu, SiliconFlow, Ollama, LM Studio, any OpenAI-compatible server, and Claude Code or Codex on this computer. Claude Code and Codex read text only; for roster photos, pick an API provider and a model that reads images.
+- **Providers:** OpenAI (default, `gpt-6-luna`), Anthropic, Gemini, DeepSeek, OpenRouter, Qwen, Kimi, Zhipu, SiliconFlow, Ollama, LM Studio, any OpenAI-compatible server, and Claude Code, Codex or Gemini through Antigravity (agy) on this computer. These three read text only; for roster photos, pick an API provider and a model that reads images.
 - **One key for every plugin:** the key is picked from *Settings → Keychain* under a shared name, so a key saved once serves every plugin that uses this provider.
 - **Check** asks the provider which models the key can use (free) and shows the balance where the provider reports one. The model menu puts recommended picks first.
 
@@ -134,7 +135,7 @@ Double-click a day or press **Add shift**. Your usual shifts sit above the form 
 
 #### What the plugin touches
 
-- **Programs** (the directory's "Shell Execution" note): `osascript` on macOS, only to add, update and remove your shift events in Calendar when you add, edit or delete shifts and when you sync. The AppleScript is fixed in the plugin; shift details are passed to it as arguments, never built into a command. If you choose Claude Code or Codex as the AI service, the `claude` or `codex` program on this computer runs only when you read a roster; **Check** just looks for it. No other program is started.
+- **Programs** (the directory's "Shell Execution" note): `osascript` on macOS, only to add, update and remove your shift events in Calendar: when you add, edit or delete a shift with **Add shifts to macOS Calendar** on, and when you sync from the ⋯ menu. The AppleScript is fixed in the plugin; shift details are passed to it as arguments, never built into a command. If you choose Claude Code, Codex or Antigravity as the AI service, the `claude`, `codex` or `agy` program on this computer runs only when you read a roster; **Check** just looks for it. agy saves each conversation in `~/.gemini/antigravity-cli`; the plugin deletes the one a roster made (only that one, by its id) as soon as the answer is in, and agy uses an empty folder `rex-ai-kit-agy` in the system temporary folder as its working folder. No program other than these is started.
 - **Clipboard: write only.** **Copy text** in the export window copies the schedule text. It never reads the clipboard.
 - **Network: three kinds of request, nothing else.** The AI service at the address in your settings, only when you read a roster, click **Check** or refresh the model list; `holidays-jp.github.io` for public holidays; `frankfurter.dev`, or `exchangerate-api.com` if that fails, for the exchange rate. No analytics, no server of ours. *Report a problem* and *Suggest a feature* at the end of settings open a GitHub issue form in your browser with the plugin version, Obsidian version and system filled in.
 
@@ -159,7 +160,7 @@ Double-click a day or press **Add shift**. Your usual shifts sit above the form 
 - **28-hour check:** the Immigration Services Agency's page on work permission for students says "１週について２８時間以内（教育機関の長期休業期間にあっては、１日について８時間以内）" ([source](https://www.moj.go.jp/isa/applications/procedures/nyuukokukanri07_00003.html), checked 2 November 2026). It does not say which day a week starts, so for the selected day the plugin looks at all seven 7-day windows that include it and reports the largest. Paid leave is not counted.
 - **Wage bands:** each store keeps rate tables with an `effectiveFrom` date; a shift uses the newest one that started on or before its date.
 - **Calendar sync:** a shift's fingerprint covers only what appears in the event, so changing a wage does not rewrite your calendar. AppleScript receives values as arguments, so store names with quotes are safe.
-- **AI requests** to an API provider go through Obsidian's `requestUrl`, with the key in a header, never in the URL. Claude Code and Codex run on this computer with your own sign-in; no key is involved.
+- **AI requests** to an API provider go through Obsidian's `requestUrl`, with the key in a header, never in the URL. Claude Code, Codex and Antigravity run on this computer with your own sign-in; no key is involved.
 
 </details>
 

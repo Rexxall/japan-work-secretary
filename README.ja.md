@@ -77,6 +77,7 @@ Obsidian デスクトップ版の「設定 → 一般」でコマンドライン
 - **.ics の書き出し：** Google カレンダー、Outlook、スマートフォンに取り込めます。期間ごとに別のファイル（`Shifts <開始日> to <終了日>.ics`）になるので、前の書き出しを上書きしません。
 - **Bases の締切表示：** エントリーシート、面接、在留カード更新などのノートを集めた Base で、ビューを「Deadlines」に切り替えます。期限切れ・今日・今週・来週・それ以降に分け、週末と日本の祝日を除いた残りの営業日数を表示します。`submitted` などのチェックボックスプロパティを選ぶと、完了したものを隠せます。Bases が無効な場合、他の機能には影響しません。
 - **給与ノートの保存：** 各シフト、勤務先別の合計、残業を Markdown ノートにまとめます。給与明細との照合に使えます。保存し直すと表だけを更新し、`## Notes` の下に書いたメモは残ります。
+- **他の勤務先での勤務時間の申告：** コマンド *Save hours at other workplaces for one employer* で勤務先と週または月を選ぶと、日本語の申告用シート（他の勤務先での勤務時間）を作ります。その勤務先のシフト、他の勤務先ごとの日別の勤務時間、最も多い連続 7 日間と 28 時間の比較、長期休業中に 8 時間を超えた日を載せます。給与は載せません。印刷すると A4 1 ページに収まります。保存し直しても、書き足した氏名やメモは残ります。プラグインが書いた行を手で直した場合は、番号付きの別ノートに保存します。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/bases-dark.png">
@@ -104,7 +105,7 @@ Obsidian デスクトップ版の「設定 → 一般」でコマンドライン
 
 <img src="docs/screenshots/ai-settings.jpg" width="900" alt="AI service の設定：Provider は OpenAI、API キーの行に Link… と Check のボタン、Model は gpt-6-luna で、おすすめのモデルが先頭に並ぶ">
 
-- **サービス：** OpenAI（初期設定は `gpt-6-luna`）、Anthropic、Gemini、DeepSeek、OpenRouter、Qwen、Kimi、Zhipu、SiliconFlow、Ollama、LM Studio、OpenAI 互換の任意のサーバー、この PC の Claude Code と Codex から選べます。Claude Code と Codex が読めるのは文章だけです。シフト表の写真には、API のサービスと画像を読めるモデルを選んでください。
+- **サービス：** OpenAI（初期設定は `gpt-6-luna`）、Anthropic、Gemini、DeepSeek、OpenRouter、Qwen、Kimi、Zhipu、SiliconFlow、Ollama、LM Studio、OpenAI 互換の任意のサーバー、この PC の Claude Code、Codex、Antigravity（agy、Gemini）から選べます。この 3 つが読めるのは文章だけです。シフト表の写真には、API のサービスと画像を読めるモデルを選んでください。
 - **キーはプラグイン共通：** キーは「Settings → Keychain」から共通の名前で選びます。一度保存すれば、同じサービスを使う他のプラグインでもそのまま使えます。
 - **Check：** そのキーで使えるモデルをサービスに問い合わせます（無料）。残高を返すサービスでは残高も表示します。モデルのメニューはおすすめが先頭に並びます。
 
@@ -134,7 +135,7 @@ Obsidian デスクトップ版の「設定 → 一般」でコマンドライン
 
 #### プラグインがアクセスするもの
 
-- **実行するプログラム：** プラグインディレクトリの「Shell Execution」はこの処理を指します。macOS では `osascript` を使い、シフトの追加・変更・削除や同期時にカレンダーの予定を追加・更新・削除します。AppleScript はプラグイン内で固定されており、シフト情報は引数として渡します。コマンド文字列には組み込みません。AI サービスに Claude Code か Codex を選んだ場合は、シフト表を読むときだけこの PC の `claude` か `codex` を実行します。**Check** はプログラムがあるかを確かめるだけです。他のプログラムは起動しません。
+- **実行するプログラム：** プラグインディレクトリの「Shell Execution」はこの処理を指します。macOS では `osascript` を使い、カレンダーの予定を追加・更新・削除します。動くのは、**Add shifts to macOS Calendar** がオンのときのシフトの追加・変更・削除と、⋯ メニューから同期したときだけです。AppleScript はプラグイン内で固定されており、シフト情報は引数として渡します。コマンド文字列には組み込みません。AI サービスに Claude Code、Codex、Antigravity を選んだ場合は、シフト表を読むときだけこの PC の `claude`、`codex`、`agy` を実行します。**Check** はプログラムがあるかを確かめるだけです。agy は会話を `~/.gemini/antigravity-cli` に保存します。プラグインは回答を受け取ったら、そのシフト表で作った会話だけを ID で削除します。agy の作業フォルダーはシステムの一時フォルダーにある空のフォルダー `rex-ai-kit-agy` です。これら以外のプログラムは起動しません。
 - **クリップボードは書き込みのみです。** エクスポート画面の Copy はシフトの文章をコピーします。クリップボードは読みません。
 - **ネットワーク通信は 3 種類です。** シフトの読み取り、Check、モデル一覧の更新のときに、設定した AI サービスに接続します。祝日は `holidays-jp.github.io`、為替レートは `frankfurter.dev` から取得し、最新レートの取得に失敗した場合は `exchangerate-api.com` を使います。利用状況の送信や独自サーバーはありません。設定の最後にある *Report a problem* と *Suggest a feature* は、ブラウザで GitHub の Issue フォームを開きます。入力済みになるのはプラグインのバージョン、Obsidian のバージョン、OS だけです。
 
@@ -159,7 +160,7 @@ Obsidian デスクトップ版の「設定 → 一般」でコマンドライン
 - **28 時間チェック：** 出入国在留管理庁の留学生の資格外活動許可のページには「１週について２８時間以内（教育機関の長期休業期間にあっては、１日について８時間以内）」とあります（[出典](https://www.moj.go.jp/isa/applications/procedures/nyuukokukanri07_00003.html)、元の記録では 2026 年 11 月 2 日に確認）。週の開始日は指定されていないため、プラグインは選んだ日を含む七つの連続 7 日間を調べ、最大値を表示します。有給休暇は含めません。
 - **時給表：** 勤務先ごとに `effectiveFrom` の適用日を持ちます。シフト当日までに適用された最新の表を使います。
 - **カレンダー同期：** シフトの指紋には予定に表示する情報だけを含めるので、時給を変えてもカレンダーを書き直しません。AppleScript には値を引数で渡すため、勤務先名に引用符があっても扱えます。
-- **AI リクエスト：** API のサービスには Obsidian の `requestUrl` で送ります。キーはヘッダーに入れ、URL には含めません。Claude Code と Codex は自分のログインでこの PC 上で動くため、キーは使いません。
+- **AI リクエスト：** API のサービスには Obsidian の `requestUrl` で送ります。キーはヘッダーに入れ、URL には含めません。Claude Code、Codex、Antigravity は自分のログインでこの PC 上で動くため、キーは使いません。
 
 </details>
 
