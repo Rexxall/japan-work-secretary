@@ -10,6 +10,10 @@ import { AIParser, ParsedShiftDraft, draftToShift } from './aiParser';
 import { ShiftReviewModal } from './reviewModal';
 import { buildPayNote, buildShiftsIcs, mergePayNote } from './exportShifts';
 import { mergeCssClasses } from './noteClass';
+import { buildDeclarationNote, declarationFileName } from './declaration';
+import { DeclarationModal } from './declarationModal';
+import { expandShiftsInRange } from './shiftRange';
+import { parseVacationPeriods } from './hoursTracker';
 import { WageCalculator } from './wageCalculator';
 import { CalendarSyncAction, MacCalendarSync } from './macCalendarSync';
 import {
@@ -122,6 +126,12 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             id: 'sync-all-to-calendar',
             name: tr('Rewrite all shifts in macOS Calendar', '在 macOS 日历里重写全部班次'),
             callback: () => void this.syncAllShifts()
+        });
+
+        this.addCommand({
+            id: 'create-hours-declaration',
+            name: tr('Save hours at other workplaces for one employer', '为一家店生成其他打工地点的工时申报'),
+            callback: () => new DeclarationModal(this.app, this).open()
         });
 
         this.addCommand({
@@ -469,6 +479,30 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         const cssClasses = mergeCssClasses(fm?.cssclasses ?? fm?.cssclass, this.settings.noteCssClass);
         const fresh = buildPayNote(shifts, start, end, total, new Date(), cssClasses);
         const file = await this.writeVaultFile(name, fresh, previous => mergePayNote(previous, fresh));
+        await this.app.workspace.getLeaf(true).openFile(file);
+    }
+
+    /** A Japanese sheet for one employer with the hours at the other workplaces; no pay. */
+    async saveDeclarationNote(employerName: string, start: string, end: string, showOtherNames: boolean) {
+        const stores = normalizeStoreConfigs(this.settings.storeConfigs);
+        const employer = stores.find(store => store.name === employerName) ?? stores[0];
+        // Six days either side so every 7-day window that touches the period is complete.
+        const shifts = expandShiftsInRange(this.shiftData, this.settings, moment(start, 'YYYY-MM-DD').subtract(6, 'days'), moment(end, 'YYYY-MM-DD').add(6, 'days'))
+            .filter(shift => !shift.isSample);
+        const displayName = (storeName: string) => {
+            const name = (storeName || '').trim();
+            return stores.find(store => store.name === name || store.aliases.includes(name))?.name ?? name;
+        };
+        const name = declarationFileName(employer.name, start, end);
+        const previous = this.exportFile(name);
+        const fm = previous ? this.app.metadataCache.getFileCache(previous)?.frontmatter : undefined;
+        const cssClasses = mergeCssClasses(fm?.cssclasses ?? fm?.cssclass, this.settings.noteCssClass);
+        const content = buildDeclarationNote({
+            employer, start, end, shifts, showOtherNames, displayName, cssClasses,
+            vacationPeriods: parseVacationPeriods(this.settings.vacationPeriods || []),
+            now: new Date()
+        });
+        const file = await this.writeVaultFile(name, content);
         await this.app.workspace.getLeaf(true).openFile(file);
     }
 

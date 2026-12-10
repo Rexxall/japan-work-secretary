@@ -6,9 +6,10 @@ import { HoursTracker, parseVacationPeriods } from './hoursTracker';
 import { WageCalculator, WageResult } from './wageCalculator';
 import { HolidayUtility } from './holidayUtility';
 import { ShiftPattern, formatHM, formatHMWords, recentPatterns, shortTime, splitEarned } from './overview';
-import { ExchangeRateSnapshot, Shift, ShiftTemplatePattern, buildRecurringInstanceId, getStoreColorClass, getStoreShortName, getStoreWageBand, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId } from './data';
+import { ExchangeRateSnapshot, Shift, ShiftTemplatePattern, getStoreColorClass, getStoreShortName, getStoreWageBand, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId } from './data';
 import { PolicyExplanationModal } from './policyModal';
 import { appendMixedWeekNote, breakUnconfirmedText } from './ruleNotes';
+import { expandShiftsInRange } from './shiftRange';
 
 
 export const DASHBOARD_VIEW_TYPE = 'japan-work-dashboard-view';
@@ -371,63 +372,11 @@ export class DashboardView extends ItemView {
      * Helper to get all shifts (one-off + recurring expanded) for a specific range
      */
     getShiftsInRange(start: Moment, end: Moment) {
-        const calculator = new WageCalculator(this.plugin.settings);
-        
-        // Manual shifts
-        const shifts = this.plugin.shiftData.shifts.filter(s => {
-            const m = moment(s.date);
-            return m.isSameOrAfter(start, 'day') && m.isSameOrBefore(end, 'day');
-        }).map(s => {
-            // Re-calculate to match newest logic/settings; a store removed from settings keeps the pay it was saved with.
-            if (!knowsStore(this.plugin.settings, s.storeName) && s.calculatedWage > 0) return { ...s };
-            const res = calculator.calculateShiftWage(s.date, s.startTime, s.endTime, s.isPaidLeave, s.breakMinutes, s.storeName, s.breakConfirmed);
-            return {
-                ...s,
-                calculatedHours: res.totalHours,
-                calculatedWage: res.wageAmount
-            };
-        });
-
-        // Expand recurring shifts
-        const curr = start.clone();
-        while (curr.isSameOrBefore(end, 'day')) {
-            const dow = curr.day(); // 0-6
-            const recurrences = this.plugin.shiftData.recurringShifts.filter(rs => rs.dayOfWeek === dow);
-            
-            for (const rs of recurrences) {
-                const dateStr = curr.format('YYYY-MM-DD');
-                if (rs.startDate && curr.isBefore(moment(rs.startDate), 'day')) continue;
-                if (rs.endDate && curr.isAfter(moment(rs.endDate), 'day')) continue;
-                if (rs.exceptions && rs.exceptions.includes(dateStr)) continue;
-
-                const exists = shifts.some(s =>
-                    s.date === dateStr &&
-                    s.startTime === rs.startTime &&
-                    s.endTime === rs.endTime &&
-                    s.storeName === rs.storeName
-                );
-                if (!exists) {
-                    const res = calculator.calculateShiftWage(dateStr, rs.startTime, rs.endTime, false, undefined, rs.storeName);
-                    shifts.push({
-                        id: buildRecurringInstanceId(rs.id, dateStr),
-                        date: dateStr,
-                        startTime: rs.startTime,
-                        endTime: rs.endTime,
-                        storeName: rs.storeName,
-                        calculatedHours: res.totalHours,
-                        calculatedWage: res.wageAmount
-                    });
-                }
-            }
-            curr.add(1, 'day');
-        }
-
-        return shifts
+        return expandShiftsInRange(this.plugin.shiftData, this.plugin.settings, start, end)
             .map(shift => ({
                 ...shift,
                 isSynced: this.plugin.isShiftCalendarSynced(shift)
-            }))
-            .sort((a,b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
+            }));
     }
 
 	render() {
