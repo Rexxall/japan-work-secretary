@@ -3,9 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { moment } from 'obsidian';
-import { buildDeclarationNote, declarationFileName, declarationRange, summarizeDeclaration, DeclarationInput } from '../src/declaration';
+import { buildDeclarationNote, declarationFileName, declarationRange, mergeDeclarationNote, numberedFileName, storeNameResolver, summarizeDeclaration, DeclarationInput } from '../src/declaration';
 import { expandShiftsInRange } from '../src/shiftRange';
-import { Shift, StoreConfig, normalizeStoreConfigs } from '../src/data';
+import { Shift, StoreConfig, findStoreConfig, normalizeStoreConfigs } from '../src/data';
 
 const stores: StoreConfig[] = normalizeStoreConfigs([
     { id: 'a', name: 'ローソン新宿', aliases: ['Lawson'], baseWage: 1200, morningWage: 1200, eveningWage: 1200, nightWage: 1500 },
@@ -13,7 +13,8 @@ const stores: StoreConfig[] = normalizeStoreConfigs([
     { id: 'c', name: 'Cafe | Two', aliases: [], baseWage: 1250, morningWage: 1250, eveningWage: 1250, nightWage: 1500 }
 ] as StoreConfig[]);
 
-const displayName = (storeName: string) => stores.find(s => s.name === storeName || s.aliases.includes(storeName))?.name ?? storeName;
+// The resolver main.ts passes: the dashboard's findStoreConfig.
+const displayName = storeNameResolver({ storeConfigs: stores } as never);
 
 function shift(date: string, storeName: string, hours: number, extra: Partial<Shift> = {}): Shift {
     return { id: `${date}-${storeName}-${hours}`, date, startTime: '17:00', endTime: '21:00', storeName, calculatedHours: hours, calculatedWage: 98765, ...extra };
@@ -33,9 +34,10 @@ test('other workplaces are numbered by first appearance and their names are hidd
         shift('2026-12-09', 'ローソン新宿', 5)
     ]));
     assert.doesNotMatch(note, /松屋|Cafe/);
-    assert.match(note, /\| 日付 \| 他の勤務先1 \| 他の勤務先2 \| 他の勤務先 計 \| 当店のシフト \| 備考 \|/);
-    assert.match(note, /12\/7（月） \| 3 \|  \| 3 \|/);
-    assert.match(note, /12\/8（火） \|  \| 4 \| 4 \|/);
+    assert.match(note, /\| 日付 \| 他の勤務先1 \| 他の勤務先2 \| 他の勤務先 計 \| 当店 計 \| 当店のシフト \| 備考 \|/);
+    assert.match(note, /12\/7（月） \| 3 \|  \| 3 \|  \|/);
+    assert.match(note, /12\/8（火） \|  \| 4 \| 4 \|  \|/);
+    assert.match(note, /12\/9（水） \|  \|  \|  \| 5 \| 17:00\u2060–\u206021:00 \|/);
     assert.match(note, /2か所（名称は伏せています）/);
     assert.match(note, /提出先：\*\* ローソン新宿 御中/);
 });
@@ -70,28 +72,80 @@ test('aliases count as this employer and appear as its scheduled shifts; paid le
     assert.equal(s.otherHours, 0);
     assert.deepEqual(s.otherWorkplaces, []);
     const note = buildDeclarationNote(input([shift('2026-12-10', 'Lawson', 4, { startTime: '18:00', endTime: '22:00' })]));
-    assert.match(note, /12\/10（木） \|  \| 18:00–22:00（4h） \|/);
+    assert.match(note, /12\/10（木） \|  \| 4 \| 18:00\u2060–\u206022:00 \|/);
     assert.match(note, /この期間はありません/);
 });
 
-test('a store removed from settings still counts as another workplace', () => {
-    const s = summarizeDeclaration(input([shift('2026-12-08', '昔の店', 3)]));
-    assert.deepEqual(s.otherWorkplaces, ['他の勤務先1']);
-    assert.equal(s.otherHours, 3);
+// Review P7 #1: the dashboard and pay give a shift whose store is not in settings to the first store
+// (findStoreConfig). The sheet must agree, or the employer's own hours are handed over as another workplace's.
+test('a shift with an empty or unknown store name belongs to the same store as on the dashboard', () => {
+    const odd = [shift('2026-12-08', '', 5), shift('2026-12-09', '昔の店', 3), shift('2026-12-10', '  ', 2)];
+    for (const s of odd) assert.equal(displayName(s.storeName), findStoreConfig({ storeConfigs: stores } as never, s.storeName).name);
+
+    // For the first store (the dialog's default) they are its own shifts, not another workplace.
+    const forFirst = summarizeDeclaration(input(odd));
+    assert.equal(forFirst.otherHours, 0);
+    assert.deepEqual(forFirst.otherWorkplaces, []);
+    const note = buildDeclarationNote(input(odd));
+    assert.doesNotMatch(note, /\|  \| 他の勤務先 計/, 'no column with an empty header');
+    assert.match(note, /12\/8（火） \|  \| 5 \| 17:00/);
+    assert.match(note, /計10時間（他の勤務先0時間・当店10時間）/);
+
+    // For another store they are the first store's hours, under its name.
+    const forSecond = summarizeDeclaration(input(odd, { employer: stores[1], showOtherNames: true }));
+    assert.deepEqual(forSecond.otherWorkplaces, ['ローソン新宿']);
+    assert.equal(forSecond.otherHours, 10);
 });
 
-test('the busiest 7 days combine both sides and reach into the days just before the period', () => {
-    // 6 h on each of Dec 3-6 at another shop, then 4 h here on Dec 7: Dec 1-7 holds 28 h, Dec 3-9 holds 32 h.
+test('the busiest 7 days combine both sides and only compare windows mostly inside the period', () => {
+    // 6 h on each of Dec 3-6 at another shop, then 4 h here on Dec 7 and 9: Dec 3-9 holds 32 h.
     const shifts = [
         ...['2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'].map(d => shift(d, '松屋高田馬場', 6)),
         shift('2026-12-07', 'ローソン新宿', 4),
         shift('2026-12-09', 'ローソン新宿', 4)
     ];
+    // The week of Nov 30 holds four of its days, so that sheet shows it.
+    const before = summarizeDeclaration(input(shifts, { start: '2026-11-30', end: '2026-12-06' }));
+    assert.deepEqual(before.peak, { start: '2026-12-03', end: '2026-12-09', total: 32, other: 24, here: 8, mixesVacation: false });
+    assert.match(buildDeclarationNote(input(shifts, { start: '2026-11-30', end: '2026-12-06' })), /28時間を4時間超えています/);
+    // The week of Dec 7 holds only three, so it compares Dec 4-10 onward: 18 h there plus 8 h here.
     const s = summarizeDeclaration(input(shifts));
-    assert.deepEqual(s.peak, { start: '2026-12-03', end: '2026-12-09', total: 32, other: 24, here: 8, mixesVacation: false });
-    // Only hours inside the period are listed as the other workplaces' total.
-    assert.equal(s.otherHours, 0);
-    assert.match(buildDeclarationNote(input(shifts)), /28時間を4時間超えています/);
+    assert.deepEqual(s.peak, { start: '2026-12-04', end: '2026-12-10', total: 26, other: 18, here: 8, mixesVacation: false });
+    assert.equal(s.otherHours, 0, 'only hours inside the period are listed as the other workplaces\' total');
+});
+
+// Review P7 #4.
+test('with no hours at all there is no busiest-7-days line', () => {
+    const note = buildDeclarationNote(input([]));
+    assert.doesNotMatch(note, /最も多い連続7日間/);
+    assert.equal(summarizeDeclaration(input([shift('2026-12-20', '松屋高田馬場', 9)])).peak, null, 'hours far outside the period do not count');
+});
+
+test('a week wholly inside the vacation shows no 7-day window reaching back into term days', () => {
+    const shifts = [
+        ...['2026-12-21', '2026-12-22', '2026-12-23'].map(d => shift(d, '松屋高田馬場', 6)),
+        shift('2026-12-28', 'ローソン新宿', 4)
+    ];
+    const week = { start: '2026-12-28', end: '2027-01-03', vacationPeriods: [{ start: '2026-12-24', end: '2027-01-07' }] };
+    assert.equal(summarizeDeclaration(input(shifts, week)).peak, null);
+    const note = buildDeclarationNote(input(shifts, week));
+    assert.doesNotMatch(note, /最も多い連続7日間/);
+    assert.match(note, /長期休業中（1日8時間以内）：\*\* 7日/);
+});
+
+test('across consecutive sheets every 7-day window is compared exactly once', () => {
+    const inside = (ws: string, start: string, end: string) => {
+        let n = 0;
+        for (let i = 0; i < 7; i++) { const d = moment(ws).add(i, 'days').format('YYYY-MM-DD'); if (d >= start && d <= end) n++; }
+        return n;
+    };
+    const weeks = [0, 1, 2].map(i => declarationRange('week', moment('2026-11-30').add(i * 7, 'days').format('YYYY-MM-DD')));
+    const months = ['2026-11-15', '2026-12-15', '2027-01-15'].map(d => declarationRange('month', d));
+    for (const sheets of [weeks, months]) {
+        for (let ws = moment(sheets[0].end).subtract(2, 'days'); ws.isBefore(moment(sheets[2].start).subtract(3, 'days')); ws.add(1, 'day')) {
+            assert.equal(sheets.filter(p => inside(ws.format('YYYY-MM-DD'), p.start, p.end) >= 4).length, 1, ws.format('YYYY-MM-DD'));
+        }
+    }
 });
 
 test('exactly 28 hours is within the limit', () => {
@@ -103,8 +157,8 @@ test('long vacation days follow the 8-hour day and a mixed week is flagged', () 
     const shifts = [shift('2026-12-12', '松屋高田馬場', 5), shift('2026-12-12', 'ローソン新宿', 4), shift('2026-12-08', '松屋高田馬場', 3)];
     const note = buildDeclarationNote(input(shifts, { vacationPeriods: [{ start: '2026-12-12', end: '2027-01-05' }] }));
     assert.match(note, /長期休業中（1日8時間以内）：\*\* 2日、8時間を超えた日 12\/12（土） 計9時間/);
-    assert.match(note, /12\/12（土） \| 5 \| 5 \| 17:00–21:00（4h） \| 長期休業・8時間超 \|/);
-    assert.match(note, /12\/13（日） \|  \|  \|  \| 長期休業 \|/);
+    assert.match(note, /12\/12（土） \| 5 \| 5 \| 4 \| 17:00\u2060–\u206021:00 \| 長期休業・8時間超 \|/);
+    assert.match(note, /12\/13（日） \|  \|  \|  \|  \| 長期休業 \|/);
     assert.match(note, /長期休業が混ざる週の数え方は公式ページに書かれていないため/);
 });
 
@@ -177,4 +231,72 @@ test('the sheet styles reach only the sheet and its dialog, so other notes and d
     for (const selector of selectors.map(s => s.trim()).filter(s => !s.startsWith('@media'))) {
         for (const part of selector.replace(/\([^)]*\)/g, '()').split(',')) assert.match(part, /jws-hours-sheet|jws-declaration-(dialog|date)/, part);
     }
+});
+
+test('two shifts here in one day share one line, with the day total in its own column', () => {
+    const note = buildDeclarationNote(input([
+        shift('2026-12-08', 'ローソン新宿', 3.5, { startTime: '07:00', endTime: '10:30' }),
+        shift('2026-12-08', 'Lawson', 4, { startTime: '17:00', endTime: '21:00' })
+    ]));
+    assert.match(note, /12\/8（火） \|  \| 7\.5 \| 07:00⁠–⁠10:30、17:00⁠–⁠21:00 \|/);
+});
+
+test('more than three vacation days over 8 hours are counted in the summary and marked in the table', () => {
+    const days = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10'];
+    const note = buildDeclarationNote(input(days.map(d => shift(d, '松屋高田馬場', 9)), { vacationPeriods: [{ start: '2026-12-01', end: '2027-01-05' }] }));
+    assert.match(note, /8時間を超えた日 4日（表の備考欄に「8時間超」）/);
+    assert.equal(note.match(/長期休業・8時間超/g)?.length, 4);
+    assert.match(note, /備考の「8時間超」は他の勤務先と当店の合計で判断しています。/);
+});
+
+// Review P7 #2: saving the same employer and period again must keep what the person wrote.
+const first = buildDeclarationNote(input([shift('2026-12-08', '松屋高田馬場', 4)]));
+const second = buildDeclarationNote(input([shift('2026-12-08', '松屋高田馬場', 4), shift('2026-12-09', '松屋高田馬場', 3)], { now: new Date('2026-12-11T03:00:00Z') }));
+
+test('saving again over an untouched sheet gives the fresh sheet', () => {
+    assert.equal(mergeDeclarationNote(first, second), second);
+});
+
+test('saving again keeps the name, added notes and added properties, and updates the hours', () => {
+    const edited = first
+        .replace(/氏名：＿+/, '氏名：山田 花子')
+        .replace('---\n\n#', 'tags:\n  - 提出済み\n---\n\n#')
+        .replace(/(\| 12\/13（日）[^\n]*\n)/, '$1\n12/9 は店長に口頭で伝えました。\n')
+        + '\n追記：12月分は 12/15 に提出。\n';
+    const merged = mergeDeclarationNote(edited, second);
+    assert.ok(merged);
+    assert.match(merged, /氏名：山田 花子/);
+    assert.match(merged, /作成日：2026-12-11/);
+    assert.match(merged, /12\/9 は店長に口頭で伝えました。/);
+    assert.match(merged, /追記：12月分は 12\/15 に提出。/);
+    assert.match(merged, /^tags:\n {2}- 提出済み$/m);
+    assert.match(merged, /計7時間/);
+    // Saving a third time does not repeat anything.
+    const again = mergeDeclarationNote(merged, second);
+    assert.equal(again, merged);
+});
+
+test('a sheet whose generated lines were corrected by hand is never overwritten', () => {
+    const corrected = first.replace(/(12\/8（火） \| )4( \| )4/, '$15$25');
+    assert.notEqual(corrected, first);
+    assert.equal(mergeDeclarationNote(corrected, second), null);
+    assert.equal(mergeDeclarationNote(first.replace(/^sheet_hash: .*\n/m, ''), second), null, 'a note without the hash is not assumed to be untouched');
+    assert.equal(numberedFileName('勤務時間の申告 A 2026-12-01 to 2026-12-31.md', 2), '勤務時間の申告 A 2026-12-01 to 2026-12-31 (2).md');
+});
+
+test('saving passes through the merge and falls back to a new numbered note with a notice', () => {
+    const main = readFileSync('src/main.ts', 'utf8');
+    const save = main.slice(main.indexOf('async saveDeclarationNote'), main.indexOf('async exportIcs'));
+    assert.match(save, /mergeDeclarationNote\(await this\.app\.vault\.read\(previous\), fresh\)/);
+    assert.match(save, /numberedFileName\(name, n\)/);
+    assert.match(save, /new Notice\(/);
+    assert.match(save, /displayName: storeNameResolver\(this\.settings\)/);
+    assert.doesNotMatch(save, /writeVaultFile\(name, (content|fresh)\)/, 'never a bare overwrite of the existing sheet');
+});
+
+test('the printed table can never be wider than the page', () => {
+    const css = readFileSync('styles/plugin.css', 'utf8');
+    const print = css.slice(css.indexOf('@media print', css.indexOf('/* Hours at other workplaces')));
+    assert.match(print, /\.print \.jws-hours-sheet table \{ width: 100%; table-layout: fixed; \}/);
+    assert.match(print, /table th \{[^}]*white-space: normal; overflow-wrap: anywhere;/);
 });

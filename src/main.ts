@@ -10,7 +10,7 @@ import { AIParser, ParsedShiftDraft, draftToShift } from './aiParser';
 import { ShiftReviewModal } from './reviewModal';
 import { buildPayNote, buildShiftsIcs, mergePayNote } from './exportShifts';
 import { mergeCssClasses } from './noteClass';
-import { buildDeclarationNote, declarationFileName } from './declaration';
+import { buildDeclarationNote, declarationFileName, mergeDeclarationNote, numberedFileName, storeNameResolver } from './declaration';
 import { DeclarationModal } from './declarationModal';
 import { expandShiftsInRange } from './shiftRange';
 import { parseVacationPeriods } from './hoursTracker';
@@ -486,23 +486,36 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
     async saveDeclarationNote(employerName: string, start: string, end: string, showOtherNames: boolean) {
         const stores = normalizeStoreConfigs(this.settings.storeConfigs);
         const employer = stores.find(store => store.name === employerName) ?? stores[0];
-        // Six days either side so every 7-day window that touches the period is complete.
-        const shifts = expandShiftsInRange(this.shiftData, this.settings, moment(start, 'YYYY-MM-DD').subtract(6, 'days'), moment(end, 'YYYY-MM-DD').add(6, 'days'))
+        // Three days either side so every 7-day window the sheet compares is complete.
+        const shifts = expandShiftsInRange(this.shiftData, this.settings, moment(start, 'YYYY-MM-DD').subtract(3, 'days'), moment(end, 'YYYY-MM-DD').add(3, 'days'))
             .filter(shift => !shift.isSample);
-        const displayName = (storeName: string) => {
-            const name = (storeName || '').trim();
-            return stores.find(store => store.name === name || store.aliases.includes(name))?.name ?? name;
-        };
-        const name = declarationFileName(employer.name, start, end);
-        const previous = this.exportFile(name);
-        const fm = previous ? this.app.metadataCache.getFileCache(previous)?.frontmatter : undefined;
-        const cssClasses = mergeCssClasses(fm?.cssclasses ?? fm?.cssclass, this.settings.noteCssClass);
-        const content = buildDeclarationNote({
-            employer, start, end, shifts, showOtherNames, displayName, cssClasses,
+        const build = (cssClasses: string[]) => buildDeclarationNote({
+            employer, start, end, shifts, showOtherNames, cssClasses,
+            // Same store as the dashboard shows: unknown or empty names are the first store.
+            displayName: storeNameResolver(this.settings),
             vacationPeriods: parseVacationPeriods(this.settings.vacationPeriods || []),
             now: new Date()
         });
-        const file = await this.writeVaultFile(name, content);
+        const name = declarationFileName(employer.name, start, end);
+        const previous = this.exportFile(name);
+        if (!previous) {
+            const file = await this.writeVaultFile(name, build(mergeCssClasses(undefined, this.settings.noteCssClass)));
+            await this.app.workspace.getLeaf(true).openFile(file);
+            return;
+        }
+        // Saving again keeps the name and notes the person wrote; a sheet with corrections in it is never replaced.
+        const fm = this.app.metadataCache.getFileCache(previous)?.frontmatter;
+        const fresh = build(mergeCssClasses(fm?.cssclasses ?? fm?.cssclass, this.settings.noteCssClass));
+        const merged = mergeDeclarationNote(await this.app.vault.read(previous), fresh);
+        if (merged !== null) {
+            const file = await this.writeVaultFile(name, merged, current => mergeDeclarationNote(current, fresh) ?? current);
+            await this.app.workspace.getLeaf(true).openFile(file);
+            return;
+        }
+        let n = 2;
+        while (this.exportFile(numberedFileName(name, n))) n++;
+        const file = await this.writeVaultFile(numberedFileName(name, n), fresh);
+        new Notice(tr(`${name.replace(/\.md$/, '')} has your own changes, so this sheet was saved as a new note.`, `${name.replace(/\.md$/, '')} 里有你改过的内容，这次另存为新笔记。`));
         await this.app.workspace.getLeaf(true).openFile(file);
     }
 
