@@ -1,19 +1,15 @@
 <p align="right"><a href="README.md">English</a> · <a href="README.zh.md">中文</a></p>
 
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/icon-dark.svg"><img src="assets/readme/icon-light.svg" width="96" height="96" alt="Japan Work Secretary のアイコン"></picture></p>
-
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.svg">
-  <img src="assets/readme/hero-light.svg" width="100%" alt="Japan Work Secretary：週 28 時間の上限を確認し、時間帯別に給与を計算します。今週は 27 時間で、金曜 18:00〜20:00 のシフトを加えると 29 時間になります。">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-ja-dark.png">
+  <img src="assets/readme/hero-ja-light.png" width="100%" alt="Japan Work Secretary：どの 7 日間でも 28 時間以内に。給与は給与明細と同じ計算で。11/23〜11/29 のタイムカードに、28 時間中 27 時間、その 7 日間の棒グラフ、「1 h left」のスタンプ。">
 </picture>
 
 <p align="center"><a href="https://community.obsidian.md/plugins/japan-work-secretary"><b>Obsidian からインストール</b></a> · <a href="https://rexxall.github.io/#japan-work-secretary">使い方を見る</a></p>
 
-<img src="assets/readme/demo.webp" width="100%" alt="27 時間のシフトが入った週に金曜夜のシフトを追加します。保存前に、前後の連続 7 日間が 29 時間となり、28 時間を超えることが表示されます。">
-
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/cards-dark.svg">
-  <img src="assets/readme/cards-light.svg" width="100%" alt="連続 7 日間で 28 時間を超える前に警告します。深夜・残業・実際の休憩を給与に反映します。メッセージや写真のシフト表を読み取り、カレンダーに同期できます。">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-ja-dark.svg">
+  <img src="assets/readme/demo-ja-light.svg" width="100%" alt="Japan Work Secretary の 3 ステップ：いちばん忙しい連続 7 日間は 27 時間で、上限は 28 時間。2 時間のシフトを足すと、保存する前に 29 時間になると警告される。1 時間にすれば、ちょうど 28 時間に収まる。">
 </picture>
 
 ## 3 ステップで始める

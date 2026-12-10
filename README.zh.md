@@ -1,19 +1,15 @@
 <p align="right"><a href="README.md">English</a> · <a href="README.ja.md">日本語</a></p>
 
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/icon-dark.svg"><img src="assets/readme/icon-light.svg" width="96" height="96" alt="Japan Work Secretary 图标"></picture></p>
-
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-zh-dark.svg">
-  <img src="assets/readme/hero-zh-light.svg" width="100%" alt="Japan Work Secretary（日本打工秘书）：每周不超 28 小时，工资按工资条的算法算。本周已排 27 小时，再加周五 18:00–20:00 一班就是 29 小时。">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-zh-dark.png">
+  <img src="assets/readme/hero-zh-light.png" width="100%" alt="Japan Work Secretary：任意连续 7 天不超 28 小时，工资按工资条的算法算。一张 11/23–11/29 的工时卡：28 小时里已排 27，这 7 天的柱状图，盖着“1 h left”的章。">
 </picture>
 
 <p align="center"><a href="https://community.obsidian.md/plugins/japan-work-secretary"><b>在 Obsidian 里安装</b></a> · <a href="https://rexxall.github.io/#japan-work-secretary">看它怎么用</a></p>
 
-<img src="assets/readme/demo.webp" width="100%" alt="在已排 27 小时的一周里加周五晚上一班：保存前窗口就标出前后 7 天会到 29 小时，超过 28 小时上限。">
-
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/cards-zh-dark.svg">
-  <img src="assets/readme/cards-zh-light.svg" width="100%" alt="每个连续 7 天：超 28 小时，保存前提醒。按工资条算：深夜、加班、实际休息。排班进日历：读消息或照片，一键同步。">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-zh-dark.svg">
+  <img src="assets/readme/demo-zh-light.svg" width="100%" alt="Japan Work Secretary 三步：最忙的连续 7 天已排 27 小时，上限 28；加一班 2 小时，保存前就提示会到 29 小时；改成 1 小时，正好 28 小时。">
 </picture>
 
 ## 三步上手
