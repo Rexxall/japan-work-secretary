@@ -7,7 +7,7 @@ import { JapanWorkSecretarySettingTab, DEFAULT_SETTINGS, JapanWorkSecretarySetti
 import { JapanWorkSecretaryData, DEFAULT_DATA, RecurringShift, Shift, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId } from './data';
 import { DashboardView, DASHBOARD_VIEW_TYPE } from './dashboardView';
 import { AIParser, ParsedShiftDraft, draftToShift, splitRosterNames } from './aiParser';
-import { ShiftReviewModal } from './reviewModal';
+import { ShiftReviewModal, noShiftsMessage } from './reviewModal';
 import { buildPayNote, buildShiftsIcs, mergePayNote } from './exportShifts';
 import { mergeCssClasses } from './noteClass';
 import { WageCalculator } from './wageCalculator';
@@ -430,7 +430,8 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
 
     private reviewDrafts(drafts: ParsedShiftDraft[], source: string) {
         if (drafts.length === 0) {
-            new Notice(tr('No shifts found.', '没有找到班次。'));
+            const names = splitRosterNames(this.settings.rosterNames);
+            new Notice(noShiftsMessage(names), names.length ? 8000 : undefined);
             return;
         }
         new ShiftReviewModal(this.app, this, drafts, source, async confirmed => {

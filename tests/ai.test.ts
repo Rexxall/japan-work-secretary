@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 // @ts-expect-error: the test shim, aliased to 'obsidian', adds a way to answer requests.
 import { net } from 'obsidian';
 import { AIParser, draftToShift, normalizeOvernight, parseShiftReply, splitRosterNames } from '../src/aiParser';
-import { initialKeep, isOwnRow } from '../src/reviewModal';
+import { initialKeep, isOwnRow, noShiftsMessage } from '../src/reviewModal';
 import { WageCalculator } from '../src/wageCalculator';
 import { HoursTracker } from '../src/hoursTracker';
 import { readFileSync } from 'node:fs';
@@ -188,4 +188,12 @@ test('only the user’s rows start ticked; look-alike names do not', () => {
     // Without names: exactly the old rule, duplicates unticked and everything else ticked.
     assert.equal(initialKeep([], row('誰か'), []), true);
     assert.equal(initialKeep(saved, row(), []), false);
+});
+
+test('an empty read keeps the old notice without roster names and points at the setting with them', () => {
+    assert.equal(noShiftsMessage([]), 'No shifts found.');
+    assert.equal(noShiftsMessage(splitRosterNames('')), 'No shifts found.');
+    const withNames = noShiftsMessage(['佐藤', 'サトウ']);
+    assert.match(withNames, /佐藤, サトウ/);
+    assert.match(withNames, /My name on the roster/);
 });

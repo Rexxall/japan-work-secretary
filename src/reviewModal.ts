@@ -25,6 +25,12 @@ export function isOwnRow(draft: ParsedShiftDraft, names: string[]): boolean {
     return isRosterNameMatch(draft.matchedName, names);
 }
 
+/** The notice when nothing was read. With roster names set, it points at the name setting, the usual cause. */
+export function noShiftsMessage(names: string[]): string {
+    if (!names.length) return tr('No shifts found.', '没有找到班次。');
+    return tr(`No shifts found for ${names.join(', ')}. Check that “My name on the roster” is written the way the roster writes it.`, `没有找到 ${names.join('、')} 的班次。看一下“我在班表上的名字”是否和班表上的写法一样。`);
+}
+
 /** Rows that start ticked: the user's own, and not already saved. */
 export function initialKeep(existing: Shift[], draft: ParsedShiftDraft, names: string[]): boolean {
     return isOwnRow(draft, names) && !isDuplicateShift(existing, draft);

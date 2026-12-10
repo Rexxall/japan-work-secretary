@@ -443,7 +443,7 @@
 .jws-review-modal .jws-review-fields { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1.4fr; gap: var(--size-4-1); }
 .jws-review-modal .jws-review-fields :is(input, select) { width: 100%; min-width: 0; }
 .jws-review-modal .jws-review-info { grid-column: 2; display: flex; flex-wrap: wrap; gap: var(--size-4-2); align-items: center; font-size: var(--font-ui-small); color: var(--text-muted); }
-.jws-review-modal .jws-review-name { max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jws-review-modal .jws-review-name { display: block; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 600px) {
 	.jws-review-modal .jws-review-fields { grid-template-columns: 1fr 1fr; }
 }
