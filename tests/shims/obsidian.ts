@@ -12,3 +12,7 @@ export function requestUrl(request: { url: string; method: string; headers: Reco
     return Promise.resolve(net.handler(request));
 }
 export const Platform = { isDesktopApp: false };
+/** Lets modules that define a modal load; tests only call their plain functions. */
+export class Modal {
+    constructor(public app?: unknown) {}
+}

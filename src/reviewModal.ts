@@ -1,7 +1,7 @@
 import { App, Modal } from 'obsidian';
 import { tr } from './i18n';
 import type JapanWorkSecretaryPlugin from './main';
-import { ParsedShiftDraft } from './aiParser';
+import { ParsedShiftDraft, isRosterNameMatch, splitRosterNames } from './aiParser';
 import { Shift, normalizeStoreConfigs } from './data';
 import { HoursTracker, parseVacationPeriods } from './hoursTracker';
 import { WageCalculator } from './wageCalculator';
@@ -17,6 +17,20 @@ export function isDuplicateShift(existing: Shift[], draft: ParsedShiftDraft): bo
 }
 
 /**
+ * With roster names set, a row is the user's when the name read for it is one of them. A row the model
+ * returned without a name is kept, since it was asked for the user's shifts only. Without names, every row is.
+ */
+export function isOwnRow(draft: ParsedShiftDraft, names: string[]): boolean {
+    if (!names.length || !draft.matchedName) return true;
+    return isRosterNameMatch(draft.matchedName, names);
+}
+
+/** Rows that start ticked: the user's own, and not already saved. */
+export function initialKeep(existing: Shift[], draft: ParsedShiftDraft, names: string[]): boolean {
+    return isOwnRow(draft, names) && !isDuplicateShift(existing, draft);
+}
+
+/**
  * Shows what the AI read before anything is saved. Each row can be corrected or
  * left out; duplicates start unticked, and rows that would break the 28-hour or
  * vacation 8-hour rule are marked.
@@ -24,10 +38,12 @@ export function isDuplicateShift(existing: Shift[], draft: ParsedShiftDraft): bo
 export class ShiftReviewModal extends Modal {
     private rows: ReviewRow[];
     private saved = false;
+    private names: string[];
 
     constructor(app: App, private plugin: JapanWorkSecretaryPlugin, drafts: ParsedShiftDraft[], private source: string, private onConfirm: (drafts: ParsedShiftDraft[]) => Promise<void>) {
         super(app);
-        this.rows = drafts.map(draft => ({ ...draft, keep: !isDuplicateShift(plugin.shiftData.shifts, draft) }));
+        this.names = splitRosterNames(plugin.settings.rosterNames);
+        this.rows = drafts.map(draft => ({ ...draft, keep: initialKeep(plugin.shiftData.shifts, draft, this.names) }));
     }
 
     onOpen() {
@@ -83,6 +99,10 @@ export class ShiftReviewModal extends Modal {
             [date, start, end, store].forEach(input => { input.onchange = commit; });
 
             const info = item.createDiv({ cls: 'jws-review-info' });
+            if (row.matchedName) {
+                const own = isOwnRow(row, this.names);
+                info.createSpan({ cls: own ? 'ap-pill jws-review-name' : 'ap-pill is-warn jws-review-name', text: row.matchedName, attr: { title: `${row.matchedName} · ${own ? tr('name read on the roster', '班表上读到的名字') : tr('not one of your roster names', '不是你设置的名字')}` } });
+            }
             const wage = calculator.calculateShiftWage(row.date, row.startTime, row.endTime, false, undefined, row.storeName);
             info.createSpan({ cls: 'ap-num', text: `${wage.totalHours.toFixed(2)} h · ¥${Math.round(wage.wageAmount).toLocaleString()}` });
             if (wage.ifBreak) info.createSpan({ cls: 'ap-pill is-warn ap-num', text: tr(`${wage.ifBreak.totalHours.toFixed(2)} h with break`, `扣休息 ${wage.ifBreak.totalHours.toFixed(2)} 小时`), attr: { title: breakUnconfirmedText(wage.ifBreak) } });

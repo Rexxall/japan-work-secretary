@@ -9,6 +9,48 @@ export interface ParsedShiftDraft {
     startTime: string;
     endTime: string;
     storeName: string;
+    /** The name the model read on the roster for this row; only asked for when roster names are set. Never saved. */
+    matchedName?: string;
+}
+
+const HHMM = /^(\d{2}):(\d{2})$/;
+
+/**
+ * Rosters in Japan write late shifts past midnight as 25:00 or 26:30. Those become times on the next day:
+ * a start of 24:00 or later moves the shift to the next date, an end of 24:00 or later becomes the early-morning
+ * time (the wage calculator already treats an end before the start as the next day). Rows with an hour above 47,
+ * minutes above 59, or a length over 24 hours return null. Times that are already 00:00–23:59 are returned as is.
+ */
+export function normalizeOvernight<T extends { date: string; startTime: string; endTime: string }>(draft: T): T | null {
+    const start = HHMM.exec(draft.startTime);
+    const end = HHMM.exec(draft.endTime);
+    if (!start || !end) return null;
+    const [sh, sm, eh, em] = [start[1], start[2], end[1], end[2]].map(Number);
+    if (sm > 59 || em > 59) return null;
+    if (sh < 24 && eh < 24) return draft;
+    if (sh > 47 || eh > 47) return null;
+    const s = sh * 60 + sm;
+    const raw = eh * 60 + em;
+    const e = raw > s ? raw : raw + 1440;
+    if (e - s > 1440) return null;
+    const hhmm = (minutes: number) => `${String(Math.floor((minutes % 1440) / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    const [y, mo, d] = draft.date.split('-').map(Number);
+    const day = new Date(Date.UTC(y, mo - 1, d + Math.floor(s / 1440)));
+    const date = `${day.getUTCFullYear()}-${String(day.getUTCMonth() + 1).padStart(2, '0')}-${String(day.getUTCDate()).padStart(2, '0')}`;
+    return { ...draft, date, startTime: hhmm(s), endTime: hhmm(e) };
+}
+
+/** Splits the roster-name setting on commas (ASCII or Japanese/Chinese) and new lines. */
+export function splitRosterNames(value: string | undefined): string[] {
+    return (value ?? '').split(/[,，、\n]/).map(name => name.trim()).filter(Boolean);
+}
+
+const nameKey = (name: string) => name.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+
+/** True when the name read on the roster is exactly one of the user's names, ignoring width, spaces and case. */
+export function isRosterNameMatch(matchedName: string, names: string[]): boolean {
+    const key = nameKey(matchedName);
+    return key !== '' && names.some(name => nameKey(name) === key);
 }
 
 /**
@@ -26,24 +68,47 @@ export function parseShiftReply(reply: string, normalizeStoreName: (name: string
         const date = typeof row.date === 'string' ? row.date.trim() : '';
         const startTime = typeof row.startTime === 'string' ? row.startTime.trim().padStart(5, '0') : '';
         const endTime = typeof row.endTime === 'string' ? row.endTime.trim().padStart(5, '0') : '';
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(startTime) || !/^\d{2}:\d{2}$/.test(endTime)) continue;
-        drafts.push({ date, startTime, endTime, storeName: normalizeStoreName(typeof row.storeName === 'string' ? row.storeName : '') });
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !HHMM.test(startTime) || !HHMM.test(endTime)) continue;
+        const draft: ParsedShiftDraft = { date, startTime, endTime, storeName: normalizeStoreName(typeof row.storeName === 'string' ? row.storeName : '') };
+        const matchedName = typeof row.matchedName === 'string' ? row.matchedName.trim() : '';
+        if (matchedName) draft.matchedName = matchedName;
+        const normalized = normalizeOvernight(draft);
+        if (normalized) drafts.push(normalized);
     }
     return drafts;
 }
 
 export function draftToShift(draft: ParsedShiftDraft): Shift {
-    return { id: crypto.randomUUID(), ...draft, calculatedWage: 0, calculatedHours: 0 };
+    const { matchedName: _matchedName, ...fields } = draft;
+    return { id: crypto.randomUUID(), ...fields, calculatedWage: 0, calculatedHours: 0 };
 }
 
 export class AIParser {
     private storeConfigs: StoreConfig[];
 
-    constructor(private client: AiClient, private slot: AiSlot, storeConfigs: StoreConfig[] = [], private now: Date = new Date()) {
+    private names: string[];
+
+    /** `names`: how the user appears on a shared roster. Empty keeps the prompt and the result as before. */
+    constructor(private client: AiClient, private slot: AiSlot, storeConfigs: StoreConfig[] = [], private now: Date = new Date(), names: string[] = []) {
         this.storeConfigs = normalizeStoreConfigs(storeConfigs);
+        this.names = names.map(name => name.trim()).filter(Boolean);
     }
 
-    private get parsePrompt(): string {
+    /** The prompt sent with the text or image. Public so tests can pin it. */
+    public get parsePrompt(): string {
+        return this.names.length ? `${this.basePrompt}${this.rosterPrompt}` : this.basePrompt;
+    }
+
+    private get rosterPrompt(): string {
+        return `
+    The roster may list several people. Only output the shifts of ONE person, who appears on it as: ${this.names.map(name => `"${name}"`).join(', ')} (different spellings of the same person).
+    - Names that only look alike are other people: "田中" is not "田中(大)" or "田中 美咲", "Li" is not "Lin". Skip a row or column unless its name is clearly one of the above.
+    - Add the key "matchedName" to every item: the name exactly as written on the roster for that shift.
+    - Copy times past midnight as written, for example "25:00" or "26:30"; they may be 24:00 or later.
+    `;
+    }
+
+    private get basePrompt(): string {
         const storeLines = this.storeConfigs.map(store =>
             `- "${store.name}" aliases: ${store.aliases.map(alias => `"${alias}"`).join(', ')}`
         ).join('\n');
@@ -87,7 +152,10 @@ export class AIParser {
         const local = !!getProvider(this.slot.provider)?.localAgent;
         const reply = await this.client.complete(this.slot, { messages: [{ role: 'user', content }], json: true, signal, timeoutMs: local ? 180_000 : 90_000 });
         const provider = this.client.provider(this.slot).name;
-        return parseShiftReply(JSON.stringify(parseJsonArray(reply.text, provider)), name => this.normalizeStoreName(name));
+        const drafts = parseShiftReply(JSON.stringify(parseJsonArray(reply.text, provider)), name => this.normalizeStoreName(name));
+        // Without roster names the result keeps today's shape, whatever the model adds.
+        if (!this.names.length) drafts.forEach(draft => { delete draft.matchedName; });
+        return drafts;
     }
 }
 

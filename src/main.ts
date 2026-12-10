@@ -6,7 +6,7 @@ import { DEADLINE_VIEW_ID, deadlineViewRegistration } from './deadlineView';
 import { JapanWorkSecretarySettingTab, DEFAULT_SETTINGS, JapanWorkSecretarySettings, migrateIncomeAlerts } from './settings';
 import { JapanWorkSecretaryData, DEFAULT_DATA, RecurringShift, Shift, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId } from './data';
 import { DashboardView, DASHBOARD_VIEW_TYPE } from './dashboardView';
-import { AIParser, ParsedShiftDraft, draftToShift } from './aiParser';
+import { AIParser, ParsedShiftDraft, draftToShift, splitRosterNames } from './aiParser';
 import { ShiftReviewModal } from './reviewModal';
 import { buildPayNote, buildShiftsIcs, mergePayNote } from './exportShifts';
 import { mergeCssClasses } from './noteClass';
@@ -157,6 +157,7 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         delete this.settings.taxWall130k;
         if (!Array.isArray(this.settings.vacationPeriods)) this.settings.vacationPeriods = [];
         if (typeof this.settings.eventTitlePrefix !== 'string') this.settings.eventTitlePrefix = DEFAULT_SETTINGS.eventTitlePrefix;
+        if (typeof this.settings.rosterNames !== 'string') this.settings.rosterNames = DEFAULT_SETTINGS.rosterNames;
         this.settings.holidayCache = this.settings.holidayCache || {};
         this.settings.holidayCacheUpdatedAt = this.settings.holidayCacheUpdatedAt || 0;
         HolidayUtility.setHolidayCache(this.settings.holidayCache);
@@ -370,7 +371,7 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         const progress = new TaskProgress(tr('Reading shifts', '读取班次'), 'jws');
         progress.step(tr(`Waiting for ${this.aiLabel()}…`, `等待 ${this.aiLabel()} 回复…`), 1, 2);
         try {
-            const drafts = await new AIParser(this.ai, this.settings.ai, this.settings.storeConfigs).parseText(selection, progress.signal);
+            const drafts = await new AIParser(this.ai, this.settings.ai, this.settings.storeConfigs, new Date(), splitRosterNames(this.settings.rosterNames)).parseText(selection, progress.signal);
             if (progress.cancelled) return;
             progress.close();
             this.reviewDrafts(drafts, tr('the selected text', '选中的文字'));
@@ -398,7 +399,7 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             return;
         }
 
-        const parser = new AIParser(this.ai, this.settings.ai, this.settings.storeConfigs);
+        const parser = new AIParser(this.ai, this.settings.ai, this.settings.storeConfigs, new Date(), splitRosterNames(this.settings.rosterNames));
         const service = this.aiLabel();
         const progress = new TaskProgress(tr('Reading shifts', '读取班次'), 'jws');
         const drafts: ParsedShiftDraft[] = [];

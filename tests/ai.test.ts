@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-expect-error: the test shim, aliased to 'obsidian', adds a way to answer requests.
 import { net } from 'obsidian';
-import { AIParser } from '../src/aiParser';
+import { AIParser, draftToShift, normalizeOvernight, parseShiftReply, splitRosterNames } from '../src/aiParser';
+import { initialKeep, isOwnRow } from '../src/reviewModal';
+import { WageCalculator } from '../src/wageCalculator';
+import { HoursTracker } from '../src/hoursTracker';
+import { readFileSync } from 'node:fs';
 import { DEFAULT_AI, migrateAiSettings, preferReadableKey } from '../src/ai/migrate';
 import { createAiClient, describeAiError } from '../src/ai/kit';
 import { collectCalendarSyncShifts } from '../src/calendarSyncPlanner';
@@ -94,4 +98,94 @@ test('sample shifts are never synced to the calendar', () => {
     } as unknown as JapanWorkSecretaryData;
     const synced = collectCalendarSyncShifts(data, '2026-11-01', '2026-11-30', true, () => { throw new Error('no recurring'); });
     assert.deepEqual(synced.map(s => s.id), ['a']);
+});
+
+// The prompt 1.9.2 sent for the text "x" with the default store on 2026-12-10. With no roster names it must not change.
+const PROMPT_1_9_2 = "\n    You extract part-time shift schedules from a message, a table or a photo of a roster.\n    Known stores and aliases:\n    - \"Store A\" aliases: \"Store A\", \"A\"\n\n    Output a JSON object {\"shifts\": [ … ]} whose items have these string keys:\n    - \"date\": \"YYYY-MM-DD\". If the year is missing, assume 2026.\n    - \"startTime\": \"HH:mm\", 24-hour.\n    - \"endTime\": \"HH:mm\", 24-hour.\n    - \"storeName\": one of the known store names above.\n\n    Example:\n    {\"shifts\": [{ \"date\": \"2026-03-21\", \"startTime\": \"17:00\", \"endTime\": \"20:45\", \"storeName\": \"Store A\" }]}\n\n    Output only the JSON, without code fences. If there are no shifts, output {\"shifts\": []}.\n    ";
+const NOW = new Date('2026-12-10T00:00:00+09:00');
+
+async function sentPrompt(names?: string[], answer = '{"shifts":[]}') {
+    let body = '';
+    net.handler = (request: Seen) => { body = request.body ?? ''; return reply(answer); };
+    const client = createAiClient(keys({ 'deepseek-api-key': 'K' }), undefined);
+    const drafts = await new AIParser(client, { provider: 'deepseek', model: 'deepseek-flash' }, cloneDefaultStoreConfigs(), NOW, names).parseText('x');
+    net.handler = null;
+    return { content: (JSON.parse(body) as { messages: { content: string }[] }).messages[0].content, drafts };
+}
+
+test('without roster names the prompt is the one 1.9.2 sent, word for word', async () => {
+    assert.equal((await sentPrompt()).content, `${PROMPT_1_9_2}\n\nHere is the text to parse:\n\nx`);
+    assert.equal((await sentPrompt([])).content, `${PROMPT_1_9_2}\n\nHere is the text to parse:\n\nx`);
+    assert.equal((await sentPrompt(splitRosterNames(' , \n'))).content, `${PROMPT_1_9_2}\n\nHere is the text to parse:\n\nx`);
+    // The setting starts empty, and settings saved before it existed (no field at all) read as no names.
+    assert.match(readFileSync('src/settings.ts', 'utf8'), /\n\trosterNames: '',\n/);
+    assert.deepEqual(splitRosterNames(''), []);
+    assert.deepEqual(splitRosterNames(undefined), []);
+});
+
+test('without roster names a name in the reply is dropped, so the review looks as before', async () => {
+    const { drafts } = await sentPrompt(undefined, '{"shifts":[{"date":"2026-12-12","startTime":"17:00","endTime":"22:00","storeName":"A","matchedName":"李"}]}');
+    assert.deepEqual(drafts, [{ date: '2026-12-12', startTime: '17:00', endTime: '22:00', storeName: 'Store A' }]);
+    assert.equal(isOwnRow(drafts[0], []), true);
+});
+
+test('roster names go into the prompt with the matched-name key and the past-midnight rule', async () => {
+    const { content, drafts } = await sentPrompt(splitRosterNames('李, リ、Li'), '{"shifts":[{"date":"2026-12-12","startTime":"22:00","endTime":"25:00","storeName":"A","matchedName":"李"}]}');
+    assert.ok(content.startsWith(PROMPT_1_9_2));
+    assert.match(content, /"李", "リ", "Li"/);
+    assert.match(content, /"matchedName"/);
+    assert.match(content, /25:00/);
+    assert.deepEqual(drafts, [{ date: '2026-12-12', startTime: '22:00', endTime: '01:00', storeName: 'Store A', matchedName: '李' }]);
+    assert.deepEqual(Object.keys(draftToShift(drafts[0])).sort(), ['calculatedHours', 'calculatedWage', 'date', 'endTime', 'id', 'startTime', 'storeName']);
+});
+
+test('times past midnight become next-day times; impossible ones are dropped', () => {
+    const row = (startTime: string, endTime: string, date = '2026-12-12') => ({ date, startTime, endTime, storeName: 'A' });
+    assert.deepEqual(normalizeOvernight(row('22:00', '25:00')), row('22:00', '01:00'));
+    assert.deepEqual(normalizeOvernight(row('25:00', '26:30')), row('01:00', '02:30', '2026-12-13'));
+    assert.deepEqual(normalizeOvernight(row('20:00', '24:00')), row('20:00', '00:00'));
+    assert.deepEqual(normalizeOvernight(row('24:30', '28:00', '2026-12-31')), row('00:30', '04:00', '2027-01-01'));
+    assert.deepEqual(normalizeOvernight(row('25:00', '02:00')), row('01:00', '02:00', '2026-12-13'));
+    // Ordinary times, including the old 22:00-02:00 way of writing it, pass through untouched.
+    const plain = row('22:00', '02:00');
+    assert.equal(normalizeOvernight(plain), plain);
+    assert.equal(normalizeOvernight(row('48:00', '50:00')), null);
+    assert.equal(normalizeOvernight(row('10:00', '35:00')), null);
+    assert.equal(normalizeOvernight(row('12:60', '13:00')), null);
+    const drafts = parseShiftReply('[{"date":"2026-12-12","startTime":"22:00","endTime":"25:00","storeName":"A"},{"date":"2026-12-12","startTime":"25:00","endTime":"26:30","storeName":"A"},{"date":"2026-12-12","startTime":"9:00","endTime":"49:00","storeName":"A"}]', n => n);
+    assert.deepEqual(drafts.map(d => `${d.date} ${d.startTime}-${d.endTime}`), ['2026-12-12 22:00-01:00', '2026-12-13 01:00-02:30']);
+});
+
+test('a 22:00-25:00 shift gets real hours, late-night pay and counts toward 28 hours', () => {
+    const band = { baseWage: 1200, morningWage: 1300, eveningWage: 1440, nightWage: 1500, holidayBonus: 0, commutingAllowance: 0 };
+    const settings = { ...band, overtimeRate: 1.25, customHolidays: [], storeConfigs: [{ name: 'A', aliases: [], wageBands: [{ effectiveFrom: '2026-01-01', ...band }] }] };
+    const calc = new WageCalculator(settings as unknown as ConstructorParameters<typeof WageCalculator>[0]);
+    const days = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12'];
+    const reply = JSON.stringify(days.map(date => ({ date, startTime: '20:00', endTime: '25:00', storeName: 'A' })));
+    const shifts = parseShiftReply(reply, n => n).map((draft, i) => {
+        const wage = calc.calculateShiftWage(draft.date, draft.startTime, draft.endTime, false, undefined, 'A');
+        return { id: String(i), ...draft, calculatedHours: wage.totalHours, calculatedWage: wage.wageAmount };
+    });
+    assert.equal(shifts[0].calculatedHours, 5);
+    assert.equal(shifts[0].calculatedWage, 2 * 1440 + 3 * 1500);
+    const peak = new HoursTracker().checkPeak7DayWindow(shifts, '2026-12-12');
+    assert.equal(peak.totalHoursLast7Days, 30);
+    assert.equal(peak.isOverLimit, true);
+});
+
+test('only the user’s rows start ticked; look-alike names do not', () => {
+    const names = splitRosterNames('田中, タナカ');
+    const row = (matchedName?: string) => ({ date: '2026-12-12', startTime: '17:00', endTime: '22:00', storeName: 'A', ...(matchedName ? { matchedName } : {}) });
+    assert.equal(initialKeep([], row('田中'), names), true);
+    assert.equal(initialKeep([], row('ﾀﾅｶ'), names), true, 'half-width katakana is the same name');
+    assert.equal(initialKeep([], row(' 田中 '), names), true);
+    assert.equal(initialKeep([], row('田中(大)'), names), false);
+    assert.equal(initialKeep([], row('田中 美咲'), names), false);
+    assert.equal(initialKeep([], row('中田'), names), false);
+    assert.equal(initialKeep([], row(), names), true, 'a row without a name was still asked for as the user’s');
+    const saved = [{ id: 's', ...row(), calculatedHours: 5, calculatedWage: 0 }];
+    assert.equal(initialKeep(saved, row('田中'), names), false, 'already saved stays unticked');
+    // Without names: exactly the old rule, duplicates unticked and everything else ticked.
+    assert.equal(initialKeep([], row('誰か'), []), true);
+    assert.equal(initialKeep(saved, row(), []), false);
 });

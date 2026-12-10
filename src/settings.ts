@@ -19,6 +19,8 @@ export interface JapanWorkSecretarySettings {
 	ai: AiSlot & { grantExpiry?: string };
 	/** Model lists fetched by Check or Refresh, so opening the settings needs no request. */
 	modelCache?: ModelCacheData;
+	/** How the user appears on a shared roster, comma separated. Empty reads every shift, as before 1.10. */
+	rosterNames: string;
 	calendarName: string;
 	storeConfigs: StoreConfig[];
 	baseWage: number;
@@ -55,6 +57,7 @@ export interface JapanWorkSecretarySettings {
 
 export const DEFAULT_SETTINGS: JapanWorkSecretarySettings = {
 	ai: { ...DEFAULT_AI },
+	rosterNames: '',
 	calendarName: 'Work',
 	storeConfigs: cloneDefaultStoreConfigs(),
 	baseWage: 1370,
@@ -173,7 +176,8 @@ export class JapanWorkSecretarySettingTab extends PluginSettingTab {
 						displayValue: () => `${this.plugin.ai.provider(settings.ai).name} · ${settings.ai.model}`,
 						status: () => (this.plugin.ai.hasKey(settings.ai) ? null : 'warning'),
 						page: () => new AiServicePage(this)
-					}
+					},
+					{ name: tr('My name on the roster', '我在班表上的名字'), desc: tr('Only these names’ shifts are read from a whole-store roster. Comma separated.', '整店班表只读这些名字的班。用逗号隔开。'), aliases: ['roster', 'name', 'シフト表', '名字', '班表'], control: { type: 'text', key: 'rosterNames', placeholder: tr('For example Li, リ, 李', '例如 李, リ, Li') } }
 				]
 			},
 			{ name: tr('macOS Calendar name', 'macOS 日历名称'), desc: tr('Target calendar in macOS Calendar. Changing it syncs into the new calendar; existing events in the previous calendar are not removed automatically.', '写入 macOS 日历里的哪个日历。改了以后同步到新日历，旧日历里已有的事件不会自动删除。'), control: { type: 'text', key: 'calendarName', placeholder: DEFAULT_SETTINGS.calendarName } },
