@@ -15,6 +15,8 @@ export const DECLARATION_RULE_CHECKED = '2026-12-10';
 export const ISA_PERMISSION_URL = 'https://www.moj.go.jp/isa/applications/procedures/shikakugai_00001.html';
 /** Ordinance for Enforcement of the Immigration Control Act, article 19 (e-Gov). */
 export const EGOV_ORDINANCE_URL = 'https://laws.e-gov.go.jp/law/356M50000010054';
+/** Class on every sheet; styles.css uses it only for printing. */
+export const DECLARATION_CSS_CLASS = 'jws-hours-sheet';
 
 export interface DeclarationInput {
     /** The store this sheet is for, as configured in settings. */
@@ -160,7 +162,8 @@ export function buildDeclarationNote(input: DeclarationInput): string {
         `period_end: ${input.end}`,
         `other_hours: ${s.otherHours}`,
         `updated: ${input.now.toISOString()}`,
-        ...(input.cssClasses?.length ? [`cssclasses: ${JSON.stringify(input.cssClasses)}`] : []),
+        // Its own class first, so the print rules in styles.css (black links, one compact table) reach it.
+        `cssclasses: ${JSON.stringify([DECLARATION_CSS_CLASS, ...(input.cssClasses ?? []).filter(c => c !== DECLARATION_CSS_CLASS)])}`,
         '---',
         '',
         '# 他の勤務先での勤務時間（自己申告）',
@@ -170,17 +173,17 @@ export function buildDeclarationNote(input: DeclarationInput): string {
         `- **提出先：** ${input.employer.name} 御中`,
         `- **対象期間：** ${jpDate(input.start, true)} 〜 ${jpDate(input.end, true)}`,
         `- **他の勤務先：** ${labels.length === 0 ? 'この期間はありません' : `${labels.length}か所${input.showOtherNames ? '' : '（名称は伏せています）'}`}`,
-        `- **他の勤務先での勤務時間：** 計 ${h(s.otherHours)} 時間`
+        `- **他の勤務先での勤務時間：** 計${h(s.otherHours)}時間`
     ];
 
     if (s.peak) {
         const remaining = round(28 - s.peak.total);
-        const status = s.peak.total > 28 ? `28時間を ${h(-remaining)} 時間超えています` : `28時間まで あと ${h(remaining)} 時間`;
-        lines.push(`- **最も多い連続7日間：** ${jpDate(s.peak.start)}〜${jpDate(s.peak.end)}\u3000計 ${h(s.peak.total)} 時間（他の勤務先 ${h(s.peak.other)}・当店 ${h(s.peak.here)}）、${status}`);
+        const status = s.peak.total > 28 ? `28時間を${h(-remaining)}時間超えています` : `28時間まで残り${h(remaining)}時間`;
+        lines.push(`- **最も多い連続7日間：** ${jpDate(s.peak.start)}〜${jpDate(s.peak.end)}\u3000計${h(s.peak.total)}時間（他の勤務先${h(s.peak.other)}時間・当店${h(s.peak.here)}時間）、${status}`);
         if (s.peak.mixesVacation) lines.push('  - この7日間には長期休業日が含まれます。授業期間と長期休業が混ざる週の数え方は公式ページに書かれていないため、すべての時間を28時間の枠に入れています。');
     }
     if (s.vacationDays > 0) {
-        lines.push(`- **長期休業中（1日8時間以内）：** ${s.vacationDays} 日、8時間を超えた日 ${s.vacationDaysOver.length === 0 ? 'なし' : s.vacationDaysOver.map(d => `${jpDate(d.date)} ${h(d.hours)} 時間`).join('、')}`);
+        lines.push(`- **長期休業中（1日8時間以内）：** ${s.vacationDays}日、8時間を超えた日 ${s.vacationDaysOver.length === 0 ? 'なし' : s.vacationDaysOver.map(d => `${jpDate(d.date)} 計${h(d.hours)}時間`).join('、')}`);
     }
 
     lines.push('', `| 日付 | ${labels.map(cell).join(' | ')}${labels.length ? ' | ' : ''}他の勤務先 計 | 当店のシフト | 備考 |`);
@@ -198,9 +201,13 @@ export function buildDeclarationNote(input: DeclarationInput): string {
 
     lines.push(
         '',
-        '時間の単位は時間（休憩を除く）。有給休暇の日は含めていません。連続7日間は、どの日から数えても7日間の合計が最も多くなる期間を、この期間の前後6日を含めて示しています。',
+        [
+            '数字の単位は時間で、休憩時間と有給休暇は含めていません。',
+            s.peak ? '「最も多い連続7日間」は、対象期間の前後6日も含めて起点を1日ずつずらしながら7日間の合計を出し、最も多かった期間です。' : '',
+            s.vacationDaysOver.length ? '長期休業中の「計」は他の勤務先と当店の合計です。' : ''
+        ].join(''),
         '',
-        `根拠：出入国在留管理庁「「留学」の在留資格に係る資格外活動許可について」の「１週について２８時間以内（教育機関の長期休業期間にあっては、１日について８時間以内）」（${ISA_STUDENT_WORK_URL}、${DECLARATION_RULE_CHECKED} 閲覧）。出入国管理及び難民認定法施行規則第19条第5項第1号（${EGOV_ORDINANCE_URL}）。`,
+        `根拠：出入国在留管理庁「「留学」の在留資格に係る資格外活動許可について」の「１週について２８時間以内（教育機関の長期休業期間にあっては、１日について８時間以内）」（<${ISA_STUDENT_WORK_URL}>\u3000${DECLARATION_RULE_CHECKED}閲覧）。出入国管理及び難民認定法施行規則第19条第5項第1号（<${EGOV_ORDINANCE_URL}>）。`,
         '',
         `作成日：${created}\u3000\u3000氏名：＿＿＿＿＿＿＿＿＿＿`,
         ''

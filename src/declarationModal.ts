@@ -17,7 +17,7 @@ export class DeclarationModal extends Modal {
     onOpen() {
         const { contentEl } = this;
         contentEl.empty();
-        this.modalEl.addClass('jws-modal', 'ap', 'ap-modal');
+        this.modalEl.addClass('jws-modal', 'jws-declaration-dialog', 'ap', 'ap-modal');
         this.titleEl.setText(tr('Hours at other workplaces', '其他打工地点的工时'));
 
         const stores = normalizeStoreConfigs(this.plugin.settings.storeConfigs);
@@ -44,7 +44,7 @@ export class DeclarationModal extends Modal {
                 syncDateInput();
             });
         });
-        dateInput = dateSetting.controlEl.createEl('input');
+        dateInput = dateSetting.controlEl.createEl('input', { cls: 'jws-declaration-date' });
         dateInput.onchange = () => {
             const value = dateInput?.value ?? '';
             date = /^\d{4}-\d{2}$/.test(value) ? `${value}-01` : value || date;

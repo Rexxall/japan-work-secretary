@@ -56,9 +56,9 @@ test('the sheet is one table and says it is a personal reference record with the
     assert.equal(note.split('\n').filter(line => /^\| ---/.test(line)).length, 1);
     assert.match(note, /本人が自分の勤務記録から作成した参考記録です。公的な様式ではありません。/);
     assert.match(note, /１週について２８時間以内（教育機関の長期休業期間にあっては、１日について８時間以内）/);
-    assert.match(note, /nyuukokukanri07_00003\.html、2026-12-10 閲覧/);
+    assert.match(note, /<https:\/\/www\.moj\.go\.jp\/isa\/applications\/procedures\/nyuukokukanri07_00003\.html>\u30002026-12-10閲覧/);
     assert.match(note, /^---\ntype: japan-work-hours-declaration\nemployer: "ローソン新宿"/);
-    assert.doesNotMatch(note, /cssclasses/);
+    assert.match(note, /^cssclasses: \["jws-hours-sheet"\]$/m);
 });
 
 test('aliases count as this employer and appear as its scheduled shifts; paid leave and samples are left out', () => {
@@ -91,18 +91,18 @@ test('the busiest 7 days combine both sides and reach into the days just before 
     assert.deepEqual(s.peak, { start: '2026-12-03', end: '2026-12-09', total: 32, other: 24, here: 8, mixesVacation: false });
     // Only hours inside the period are listed as the other workplaces' total.
     assert.equal(s.otherHours, 0);
-    assert.match(buildDeclarationNote(input(shifts)), /28時間を 4 時間超えています/);
+    assert.match(buildDeclarationNote(input(shifts)), /28時間を4時間超えています/);
 });
 
 test('exactly 28 hours is within the limit', () => {
     const shifts = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'].map(d => shift(d, '松屋高田馬場', 4));
-    assert.match(buildDeclarationNote(input(shifts)), /計 28 時間（他の勤務先 28・当店 0）、28時間まで あと 0 時間/);
+    assert.match(buildDeclarationNote(input(shifts)), /計28時間（他の勤務先28時間・当店0時間）、28時間まで残り0時間/);
 });
 
 test('long vacation days follow the 8-hour day and a mixed week is flagged', () => {
     const shifts = [shift('2026-12-12', '松屋高田馬場', 5), shift('2026-12-12', 'ローソン新宿', 4), shift('2026-12-08', '松屋高田馬場', 3)];
     const note = buildDeclarationNote(input(shifts, { vacationPeriods: [{ start: '2026-12-12', end: '2027-01-05' }] }));
-    assert.match(note, /長期休業中（1日8時間以内）：\*\* 2 日、8時間を超えた日 12\/12（土） 9 時間/);
+    assert.match(note, /長期休業中（1日8時間以内）：\*\* 2日、8時間を超えた日 12\/12（土） 計9時間/);
     assert.match(note, /12\/12（土） \| 5 \| 5 \| 17:00–21:00（4h） \| 長期休業・8時間超 \|/);
     assert.match(note, /12\/13（日） \|  \|  \|  \| 長期休業 \|/);
     assert.match(note, /長期休業が混ざる週の数え方は公式ページに書かれていないため/);
@@ -157,4 +157,24 @@ test('no new setting: the command keeps its choices in the dialog only', () => {
     assert.doesNotMatch(settingsSource, /declaration|showOtherNames/i);
     const dashboardSource = readFileSync('src/dashboardView.ts', 'utf8');
     assert.match(dashboardSource, /expandShiftsInRange\(this\.plugin\.shiftData, this\.plugin\.settings, start, end\)/);
+});
+
+test('URLs are angle-bracket links, so the Japanese punctuation after them is not swallowed into the link', () => {
+    const note = buildDeclarationNote(input([shift('2026-12-07', '松屋高田馬場', 4)]));
+    for (const url of note.match(/https?:\/\/[^\s<>]+/g) ?? []) assert.match(url, /^https:\/\/[\x21-\x7e]+$/, url);
+    assert.match(note, /<https:\/\/laws\.e-gov\.go\.jp\/law\/356M50000010054>/);
+});
+
+test('the sheet keeps its own print class first and adds the note class from settings once', () => {
+    const note = buildDeclarationNote(input([], { cssClasses: ['jws-hours-sheet', 'jws-note'] }));
+    assert.match(note, /^cssclasses: \["jws-hours-sheet","jws-note"\]$/m);
+});
+
+test('the sheet styles reach only the sheet and its dialog, so other notes and dialogs look the same', () => {
+    const css = readFileSync('styles/plugin.css', 'utf8');
+    const block = css.slice(css.indexOf('/* Hours at other workplaces'));
+    const selectors = block.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]+(?=\{)/g) ?? [];
+    for (const selector of selectors.map(s => s.trim()).filter(s => !s.startsWith('@media'))) {
+        for (const part of selector.replace(/\([^)]*\)/g, '()').split(',')) assert.match(part, /jws-hours-sheet|jws-declaration-(dialog|date)/, part);
+    }
 });
