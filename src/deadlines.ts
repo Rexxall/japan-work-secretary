@@ -84,3 +84,17 @@ export function groupByBucket<T>(items: { item: T; due: Due }[], now: Date): Map
 	for (const { item, due } of sorted) groups.get(bucketOf(due, now))?.push(item);
 	return groups;
 }
+
+/**
+ * The property most notes hold as a date: the view's own columns first, then the notes' properties,
+ * so a new base with only the file name column still finds `due`.
+ */
+export function pickDateProperty<E>(visible: string[], noteKeys: (entry: E) => string[], entries: E[], isDate: (entry: E, prop: string) => boolean): string | null {
+	if (!entries.length) return null;
+	const candidates = visible.filter(prop => !prop.startsWith('file.'));
+	for (const entry of entries) for (const key of noteKeys(entry)) if (!candidates.includes(`note.${key}`)) candidates.push(`note.${key}`);
+	for (const prop of candidates) {
+		if (entries.filter(entry => isDate(entry, prop)).length * 2 >= entries.length) return prop;
+	}
+	return null;
+}

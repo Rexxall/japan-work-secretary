@@ -2,6 +2,7 @@ import { BasesEntry, BasesPropertyId, BasesView, BasesViewRegistration, Keymap, 
 import { Bucket, Due, calendarDaysLeft, groupByBucket, parseDue, workingDaysLeft, ymd } from './deadlines';
 import { HolidayUtility } from './holidayUtility';
 import { rawValue } from './basesSupport';
+import { pickDateProperty } from './deadlines';
 import { tr } from './i18n';
 
 export const DEADLINE_VIEW_ID = 'japan-work-deadlines';
@@ -31,12 +32,12 @@ function isDone(raw: unknown): boolean {
 /** The first visible property that most entries hold as a date, so the view works before anything is chosen. */
 function guessDueProperty(plugin: Plugin, view: BasesView): BasesPropertyId | null {
 	const entries = view.data.data.slice(0, 50);
-	if (!entries.length) return null;
-	for (const prop of view.config.getOrder()) {
-		if (prop.startsWith('file.')) continue;
-		if (entries.filter(entry => parseDue(rawValue(plugin, entry, prop))).length * 2 >= entries.length) return prop;
-	}
-	return null;
+	return pickDateProperty(
+		view.config.getOrder(),
+		entry => Object.keys(plugin.app.metadataCache.getFileCache(entry.file)?.frontmatter ?? {}),
+		entries,
+		(entry, prop) => !!parseDue(rawValue(plugin, entry, prop as BasesPropertyId))
+	) as BasesPropertyId | null;
 }
 
 function formatDue(due: Due, now: Date): string {

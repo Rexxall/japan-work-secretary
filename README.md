@@ -15,7 +15,7 @@
 ## Start in three steps
 
 1. Install **Japan Work Secretary** from *Settings → Community plugins → Browse*, enable it and run **Japan Work Secretary: Open dashboard** to open the dashboard.
-2. Open **Settings → Japan Work Secretary** and set your stores and their hourly rates.
+2. Open **Settings → Japan Work Secretary** and set your stores and their hourly rates under **Stores and hourly rates**, at the top.
 3. Double-click a day to add a shift.
 
 Want to look first? Click **Load a sample week** on the empty dashboard.
@@ -73,7 +73,7 @@ Double-click a day or press **Add shift**. Your usual shifts sit above the form 
 
 **Calendar and pay notes**
 
-- **Sync to macOS Calendar** from the ⋯ menu (*Sync new and changed shifts*, *Sync the period shown*): smart sync writes only changed shifts, events carry a hidden marker and are updated in place, and events for deleted shifts are removed.
+- **Sync to macOS Calendar** from the ⋯ menu (*Sync new and changed shifts*, *Sync the period shown*): smart sync writes only changed shifts, events carry a hidden marker and are updated in place, and events for deleted shifts are removed. To have each shift go to Calendar as you save it, turn on **Settings → macOS Calendar → Add shifts to macOS Calendar**; it is off for a new install and stays on if you used it before.
 - **Export .ics** for Google Calendar, Outlook or a phone, one file per period (`Shifts <start> to <end>.ics`).
 - **Deadline view for Bases.** In a base of application notes (entry sheets, interviews, a residence card renewal), switch the view to *Deadlines*: overdue, today, this week, next week and later, each with the working days left, skipping weekends and Japanese public holidays. Pick a checkbox property such as `submitted` to hide what is done. With Bases turned off nothing changes.
 - **Save pay note:** a Markdown note with every shift, totals by store and overtime, to check against your payslip (給与明細). Saving it again rewrites the tables and keeps what you wrote under `## Notes`.

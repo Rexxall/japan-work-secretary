@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bucketOf, calendarDaysLeft, groupByBucket, parseDue, workingDaysLeft } from '../src/deadlines';
+import { bucketOf, calendarDaysLeft, groupByBucket, parseDue, pickDateProperty, workingDaysLeft } from '../src/deadlines';
 
 // Friday 2026-11-20, 15:00. Monday 11-23 is 勤労感謝の日.
 const now = new Date(2026, 10, 20, 15, 0);
@@ -43,4 +43,15 @@ test('each week holds its deadlines earliest first', () => {
 	assert.deepEqual(groups.get('thisWeek'), ['2026-11-21']);
 	assert.deepEqual(groups.get('nextWeek'), ['2026-11-24', '2026-11-26']);
 	assert.deepEqual(groups.get('today'), []);
+});
+
+test('the deadline property is found in the notes even when the base shows only the file name', () => {
+    const notes = [{ due: '2026-12-20', submitted: false, title: 'A' }, { due: '2026-12-24', title: 'B' }, { title: 'C' }];
+    const keys = (n: Record<string, unknown>) => Object.keys(n);
+    const isDate = (n: Record<string, unknown>, prop: string) => !!parseDue(n[prop.replace(/^note\./, '')] ?? null);
+    assert.equal(pickDateProperty(['file.name'], keys, notes, isDate), 'note.due');
+    // A column the view shows still wins.
+    const withShown = notes.map(n => ({ ...n, start: '2026-12-01' }));
+    assert.equal(pickDateProperty(['file.name', 'note.start'], keys, withShown, isDate), 'note.start');
+    assert.equal(pickDateProperty(['file.name'], keys, [{ title: 'x' }], isDate), null);
 });

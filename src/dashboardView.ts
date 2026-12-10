@@ -1043,7 +1043,7 @@ export class DashboardView extends ItemView {
             new Notice(tr('Shift added.', '已记一班。'));
 
             // Calendar sync uses macOS Calendar; elsewhere the shift is only saved.
-            if (Platform.isMacOS) {
+            if (this.plugin.calendarSyncOn()) {
                 try {
                     await this.plugin.syncShiftToCalendar(newShift);
                     new Notice(tr('Synced to calendar.', '已同步到日历。'));
@@ -1393,7 +1393,7 @@ export class DashboardView extends ItemView {
                     .onClick(async () => {
                         if (!this.plugin.ensureScheduleMutationAllowed()) return;
                         const shift = this.plugin.shiftData.shifts.find(sh => sh.id === s.id);
-                        if (shift && this.plugin.hasShiftCalendarRecord(shift.id)) {
+                        if (shift && this.plugin.calendarSyncOn() && this.plugin.hasShiftCalendarRecord(shift.id)) {
                             try {
                                 await this.plugin.deleteShiftFromCalendar(shift);
                             } catch (error) {
@@ -1931,7 +1931,7 @@ class EditShiftModal extends Modal {
             new Notice(tr('Shift updated.', '班次已更新。'));
 
             // Calendar sync uses macOS Calendar; elsewhere the shift is only saved.
-            if (Platform.isMacOS) {
+            if (this.plugin.calendarSyncOn()) {
                 try {
                     await this.plugin.syncShiftToCalendar(this.shift);
                     new Notice(tr('Synced to calendar.', '已同步到日历。'));
@@ -2082,9 +2082,11 @@ class QuickAddShiftModal extends Modal {
         };
 
         const foot = contentEl.createDiv({ cls: 'ap-modal-foot' });
-        if (Platform.isMacOS) {
+        if (this.plugin.calendarSyncOn()) {
             const calendar = this.plugin.settings.calendarName.trim() || 'Work';
             foot.createDiv({ cls: 'ap-foot-note', text: tr(`Saving also adds it to “${calendar}” in macOS Calendar.`, `保存后也会写入 macOS 日历“${calendar}”。`) });
+        } else if (Platform.isMacOS) {
+            foot.createDiv({ cls: 'ap-foot-note', text: tr('Saved in your vault only. Settings can add shifts to macOS Calendar.', '只存在库里。设置里可以打开写入 macOS 日历。') });
         }
         const cancelBtn = foot.createEl('button', { text: tr('Cancel', '取消') });
         cancelBtn.onClickEvent(() => this.close());
@@ -2131,7 +2133,7 @@ class QuickAddShiftModal extends Modal {
             new Notice(tr('Shift added.', '已记一班。'));
 
             // Calendar sync uses macOS Calendar; elsewhere the shift is only saved.
-            if (Platform.isMacOS) {
+            if (this.plugin.calendarSyncOn()) {
                 try {
                     await this.plugin.syncShiftToCalendar(newShift);
                     new Notice(tr('Synced to calendar.', '已同步到日历。'));

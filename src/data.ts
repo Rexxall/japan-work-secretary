@@ -275,3 +275,12 @@ export const DEFAULT_DATA: JapanWorkSecretaryData = {
     lastSyncTime: null,
     lastSyncAttemptTime: null
 };
+
+/**
+ * Whether shifts go to macOS Calendar as they are saved. Settings saved before the switch existed
+ * keep doing what they did (sync); a new install starts with it off; a saved choice wins.
+ */
+export function calendarSyncFromSaved(saved: { syncToCalendar?: unknown } | null | undefined): boolean {
+    if (!saved) return false;
+    return typeof saved.syncToCalendar === 'boolean' ? saved.syncToCalendar : true;
+}

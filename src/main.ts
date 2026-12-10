@@ -1,10 +1,10 @@
-import { Plugin, Notice, Editor, TFile, arrayBufferToBase64, normalizePath, requestUrl } from 'obsidian';
+import { Platform, Plugin, Notice, Editor, TFile, arrayBufferToBase64, normalizePath, requestUrl } from 'obsidian';
 import { moment } from './time';
 import { tr } from './i18n';
 import { registerBasesViewWhenReady } from './basesSupport';
 import { DEADLINE_VIEW_ID, deadlineViewRegistration } from './deadlineView';
 import { JapanWorkSecretarySettingTab, DEFAULT_SETTINGS, JapanWorkSecretarySettings, migrateIncomeAlerts } from './settings';
-import { JapanWorkSecretaryData, DEFAULT_DATA, RecurringShift, Shift, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId } from './data';
+import { JapanWorkSecretaryData, DEFAULT_DATA, RecurringShift, Shift, calendarSyncFromSaved, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId } from './data';
 import { DashboardView, DASHBOARD_VIEW_TYPE } from './dashboardView';
 import { AIParser, ParsedShiftDraft, draftToShift, splitRosterNames } from './aiParser';
 import { ShiftReviewModal, noShiftsMessage } from './reviewModal';
@@ -151,6 +151,7 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
 		const loadedData = (await this.loadData()) as Partial<JapanWorkSecretaryPluginData> | null;
         const oldAi = !!loadedData?.settings && !('ai' in loadedData.settings);
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, loadedData?.settings);
+        this.settings.syncToCalendar = calendarSyncFromSaved(loadedData?.settings);
         // Service, address, model and key name before 1.9.0 become one slot; an old key name is kept while it holds a key.
         this.settings.ai = migrateAiSettings(this.settings);
         preferReadableKey(this.settings.ai, this.app.secretStorage);
@@ -335,6 +336,7 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         if (newlyAddedShifts.length > 0) {
             await this.saveDataStore();
             new Notice(tr(`Added ${newlyAddedShifts.length} new shifts.`, `新增 ${newlyAddedShifts.length} 个班次。`));
+            if (!this.calendarSyncOn()) return;
 
             if (this.calendarSyncInProgress) {
                 new Notice(tr('Calendar sync is busy; new shifts were saved and will go out with the next sync.', '日历正在同步。新班次已保存，下次同步时一起写入。'));
@@ -655,6 +657,11 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             tr(`skipped ${summary.skipped}`, `跳过 ${summary.skipped}`),
             tr(`failed ${summary.failed}`, `失败 ${summary.failed}`)
         ].join(' · ');
+    }
+
+    /** Shifts go to macOS Calendar as they are saved only on a Mac and with the setting on. */
+    calendarSyncOn(): boolean {
+        return Platform.isMacOS && this.settings.syncToCalendar === true;
     }
 
     async syncShiftToCalendar(shift: Shift): Promise<CalendarSyncAction> {

@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_INCOME_ALERTS, countOutdatedAlerts, migrateIncomeAlerts, replaceOutdatedAlerts } from '../src/incomeAlerts';
-import { getStoreWageBand, normalizeStoreConfigs } from '../src/data';
+import { calendarSyncFromSaved, getStoreWageBand, normalizeStoreConfigs } from '../src/data';
+import { readFileSync } from 'node:fs';
 
 test('1.1.x on/off switches become the three income alerts, keeping which were on', () => {
     const alerts = migrateIncomeAlerts({ taxWall88k: true, taxWall103k: false, taxWall130k: true });
@@ -75,4 +76,22 @@ test('1.1.x switches keep the amounts they stood for', () => {
     const alerts = migrateIncomeAlerts({ taxWall103k: true });
     assert.deepEqual(alerts.map(a => [a.amount, a.enabled]), [[88000, false], [1030000, true], [1300000, false]]);
     assert.equal(countOutdatedAlerts(alerts), 3);
+});
+
+test('macOS Calendar sync: on for people who already used the plugin, off for a new install, and the saved choice wins', () => {
+    assert.equal(calendarSyncFromSaved(null), false);
+    assert.equal(calendarSyncFromSaved(undefined), false);
+    assert.equal(calendarSyncFromSaved({ calendarName: 'Work' }), true, 'settings saved before the switch existed keep syncing');
+    assert.equal(calendarSyncFromSaved({ syncToCalendar: false }), false);
+    assert.equal(calendarSyncFromSaved({ syncToCalendar: true }), true);
+});
+
+test('every automatic Calendar write goes through the switch', () => {
+    const dashboard = readFileSync('src/dashboardView.ts', 'utf8');
+    const main = readFileSync('src/main.ts', 'utf8');
+    assert.doesNotMatch(dashboard, /^\s*if \(Platform\.isMacOS\)/m, 'no Calendar write is decided by the platform alone');
+    assert.equal((dashboard.match(/this\.plugin\.calendarSyncOn\(\)/g) ?? []).length >= 4, true);
+    const addShifts = main.slice(main.indexOf('const newlyAddedShifts'), main.indexOf('async parseShiftSelection'));
+    assert.match(addShifts, /if \(!this\.calendarSyncOn\(\)\) return;/);
+    assert.match(main, /calendarSyncOn\(\): boolean \{\s*return Platform\.isMacOS && this\.settings\.syncToCalendar === true;/);
 });

@@ -21,6 +21,8 @@ export interface JapanWorkSecretarySettings {
 	modelCache?: ModelCacheData;
 	/** How the user appears on a shared roster, comma separated. Empty reads every shift, as before 1.10. */
 	rosterNames: string;
+	/** Add, change and remove shifts in macOS Calendar as they are saved. Off for a new install. */
+	syncToCalendar: boolean;
 	calendarName: string;
 	storeConfigs: StoreConfig[];
 	baseWage: number;
@@ -58,6 +60,7 @@ export interface JapanWorkSecretarySettings {
 export const DEFAULT_SETTINGS: JapanWorkSecretarySettings = {
 	ai: { ...DEFAULT_AI },
 	rosterNames: '',
+	syncToCalendar: false,
 	calendarName: 'Work',
 	storeConfigs: cloneDefaultStoreConfigs(),
 	baseWage: 1370,
@@ -166,38 +169,9 @@ export class JapanWorkSecretarySettingTab extends PluginSettingTab {
 
 		return [
 			{
-				type: 'group',
-				heading: tr('AI for reading schedules', 'AI 读班表'),
-				items: [
-					{
-						type: 'page',
-						name: tr('AI service', 'AI 服务'),
-						desc: tr('Optional. Only used when you read shifts from selected text or from images in a note; the text or image is sent to this service then, and nothing else. Wages, limits and the calendar work without it.', '可不设。只在“从选中文字／笔记图片读取班次”时使用，那时才把这段文字或图片发给这个服务，别的不发。工资、工时上限和日历都不需要它。'),
-						displayValue: () => `${this.plugin.ai.provider(settings.ai).name} · ${settings.ai.model}`,
-						status: () => (this.plugin.ai.hasKey(settings.ai) ? null : 'warning'),
-						page: () => new AiServicePage(this)
-					},
-					{ name: tr('My name on the roster', '我在班表上的名字'), desc: tr('Only these names’ shifts are read from a whole-store roster. Comma separated.', '整店班表只读这些名字的班。用逗号隔开。'), aliases: ['roster', 'name', 'シフト表', '名字', '班表'], control: { type: 'text', key: 'rosterNames', placeholder: tr('For example Li, リ, 李', '例如 李, リ, Li') } }
-				]
-			},
-			{ name: tr('macOS Calendar name', 'macOS 日历名称'), desc: tr('Target calendar in macOS Calendar. Changing it syncs into the new calendar; existing events in the previous calendar are not removed automatically.', '写入 macOS 日历里的哪个日历。改了以后同步到新日历，旧日历里已有的事件不会自动删除。'), control: { type: 'text', key: 'calendarName', placeholder: DEFAULT_SETTINGS.calendarName } },
-			{ name: tr('Event title prefix', '事件标题前缀'), desc: tr('Calendar events are titled "<prefix>: <store>". Existing events are matched by a hidden marker, so changing this only renames them on the next sync.', '日历事件标题为“前缀: 店名”。已有事件靠隐藏标记识别，改前缀只会在下次同步时改名。'), control: { type: 'text', key: 'eventTitlePrefix', placeholder: DEFAULT_SETTINGS.eventTitlePrefix } },
-			{ name: tr('Export folder', '导出文件夹'), desc: tr('Where pay notes and .ics calendar files are saved.', '工资笔记和 .ics 日历文件的保存位置。'), control: { type: 'folder', key: 'exportFolder', placeholder: DEFAULT_SETTINGS.exportFolder } },
-			{ name: tr('Note CSS class', '笔记样式类'), desc: tr("Added to each pay note's cssclasses so a CSS snippet in your vault can style it; the plugin ships no style for it. Leave empty to add none.", '写进每篇工资笔记的 cssclasses，让库里的 CSS 片段给它换样子；插件本身不带这个样式。留空就不加。'), aliases: ['css', 'cssclasses'], control: { type: 'text', key: 'noteCssClass', placeholder: tr('For example pay-note', '例如 pay-note') } },
-			{ name: tr('Serif numbers', '数字用衬线'), desc: tr("This month's hours and wage in Didot italic; Georgia where Didot is not installed.", '本月工时和工资用 Didot 斜体；没装 Didot 的系统用 Georgia。'), aliases: ['font', 'Didot', '字体', '衬线'], control: { type: 'toggle', key: 'serifNumbers' } },
-			{ name: tr('Overview look', '总览样式'), desc: tr('Time card: how long you can still work in the busiest 7 days on top, then each shift of those days and this month’s pay.', '工时卡：最上面是最忙 7 天还能接多久，下面是这几天的每一班和本月工资。'), aliases: ['look', 'time card', '工时卡', '外观'], control: { type: 'dropdown', key: 'overviewLook', options: { cards: tr('Cards', '卡片'), timecard: tr('Time card', '工时卡') } } },
-			{
-				type: 'group',
-				heading: tr('Default wage bands', '默认时薪段'),
-				items: [
-					{ name: tr('Across the day', '一天里的时薪'), render: (setting: Setting) => this.drawBandStrip(setting) },
-					...bandLabels().map(({ key, label }) => money(key, label))
-				]
-			},
-			{
 				type: 'list',
-				heading: tr('Wage bands by store', '各店时薪段'),
-				emptyState: tr('Each store can override the default wage bands above.', '每家店可以单独设时薪，覆盖上面的默认值。'),
+				heading: tr('Stores and hourly rates', '店铺和时薪'),
+				emptyState: tr('Each store can override the default wage bands below.', '每家店可以单独设时薪，覆盖下面的默认值。'),
 				addItem: { name: tr('Add store', '加一家店'), action: () => {
 					const name = tr(`Store ${settings.storeConfigs.length + 1}`, `店铺 ${settings.storeConfigs.length + 1}`);
 					const base = settings.storeConfigs[0] ?? cloneDefaultStoreConfigs()[0];
@@ -245,6 +219,42 @@ export class JapanWorkSecretarySettingTab extends PluginSettingTab {
 					])
 				}))
 			},
+			{
+				type: 'group',
+				heading: tr('Default wage bands', '默认时薪段'),
+				items: [
+					{ name: tr('Across the day', '一天里的时薪'), render: (setting: Setting) => this.drawBandStrip(setting) },
+					...bandLabels().map(({ key, label }) => money(key, label))
+				]
+			},
+			{
+				type: 'group',
+				heading: tr('AI for reading schedules', 'AI 读班表'),
+				items: [
+					{
+						type: 'page',
+						name: tr('AI service', 'AI 服务'),
+						desc: tr('Optional. Only used when you read shifts from selected text or from images in a note; the text or image is sent to this service then, and nothing else. Wages, limits and the calendar work without it.', '可不设。只在“从选中文字／笔记图片读取班次”时使用，那时才把这段文字或图片发给这个服务，别的不发。工资、工时上限和日历都不需要它。'),
+						displayValue: () => `${this.plugin.ai.provider(settings.ai).name} · ${settings.ai.model}`,
+						status: () => (this.plugin.ai.hasKey(settings.ai) ? null : 'warning'),
+						page: () => new AiServicePage(this)
+					},
+					{ name: tr('My name on the roster', '我在班表上的名字'), desc: tr('Only these names’ shifts are read from a whole-store roster. Comma separated.', '整店班表只读这些名字的班。用逗号隔开。'), aliases: ['roster', 'name', 'シフト表', '名字', '班表'], control: { type: 'text', key: 'rosterNames', placeholder: tr('For example Li, リ, 李', '例如 李, リ, Li') } }
+				]
+			},
+			{
+				type: 'group',
+				heading: tr('macOS Calendar', 'macOS 日历'),
+				items: [
+					{ name: tr('Add shifts to macOS Calendar', '把班次写进 macOS 日历'), desc: tr('Each shift you save, change or delete is added, updated or removed in Calendar right away; the first time, macOS asks for permission. Off: shifts stay in your vault, and the ⋯ menu can still sync or export .ics.', '保存、修改、删除班次时，马上在日历里加上、更新或删掉；第一次会弹出 macOS 的权限请求。关掉时班次只存在库里，⋯ 菜单里仍可手动同步或导出 .ics。'), aliases: ['calendar', 'sync', '日历', '同步', 'カレンダー'], visible: () => Platform.isMacOS, control: { type: 'toggle', key: 'syncToCalendar' } },
+					{ name: tr('macOS Calendar name', 'macOS 日历名称'), desc: tr('Target calendar in macOS Calendar. Changing it syncs into the new calendar; existing events in the previous calendar are not removed automatically.', '写入 macOS 日历里的哪个日历。改了以后同步到新日历，旧日历里已有的事件不会自动删除。'), control: { type: 'text', key: 'calendarName', placeholder: DEFAULT_SETTINGS.calendarName } },
+					{ name: tr('Event title prefix', '事件标题前缀'), desc: tr('Calendar events are titled "<prefix>: <store>". Existing events are matched by a hidden marker, so changing this only renames them on the next sync.', '日历事件标题为“前缀: 店名”。已有事件靠隐藏标记识别，改前缀只会在下次同步时改名。'), control: { type: 'text', key: 'eventTitlePrefix', placeholder: DEFAULT_SETTINGS.eventTitlePrefix } },
+				]
+			},
+			{ name: tr('Export folder', '导出文件夹'), desc: tr('Where pay notes and .ics calendar files are saved.', '工资笔记和 .ics 日历文件的保存位置。'), control: { type: 'folder', key: 'exportFolder', placeholder: DEFAULT_SETTINGS.exportFolder } },
+			{ name: tr('Note CSS class', '笔记样式类'), desc: tr("Added to each pay note's cssclasses so a CSS snippet in your vault can style it; the plugin ships no style for it. Leave empty to add none.", '写进每篇工资笔记的 cssclasses，让库里的 CSS 片段给它换样子；插件本身不带这个样式。留空就不加。'), aliases: ['css', 'cssclasses'], control: { type: 'text', key: 'noteCssClass', placeholder: tr('For example pay-note', '例如 pay-note') } },
+			{ name: tr('Serif numbers', '数字用衬线'), desc: tr("This month's hours and wage in Didot italic; Georgia where Didot is not installed.", '本月工时和工资用 Didot 斜体；没装 Didot 的系统用 Georgia。'), aliases: ['font', 'Didot', '字体', '衬线'], control: { type: 'toggle', key: 'serifNumbers' } },
+			{ name: tr('Overview look', '总览样式'), desc: tr('Time card: how long you can still work in the busiest 7 days on top, then each shift of those days and this month’s pay.', '工时卡：最上面是最忙 7 天还能接多久，下面是这几天的每一班和本月工资。'), aliases: ['look', 'time card', '工时卡', '外观'], control: { type: 'dropdown', key: 'overviewLook', options: { cards: tr('Cards', '卡片'), timecard: tr('Time card', '工时卡') } } },
 			{
 				type: 'group',
 				heading: tr('Payroll and holidays', '工资月与节假日'),
