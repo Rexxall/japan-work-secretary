@@ -10,7 +10,7 @@ import { AIParser, ParsedShiftDraft, draftToShift } from './aiParser';
 import { ShiftReviewModal } from './reviewModal';
 import { buildPayNote, buildShiftsIcs, mergePayNote } from './exportShifts';
 import { mergeCssClasses } from './noteClass';
-import { buildDeclarationNote, declarationFileName, mergeDeclarationNote, numberedFileName, storeNameResolver } from './declaration';
+import { buildDeclarationNote, declarationFileName, mergeDeclarationNote, numberedFileName, resaveTarget, storeNameResolver } from './declaration';
 import { DeclarationModal } from './declarationModal';
 import { expandShiftsInRange } from './shiftRange';
 import { parseVacationPeriods } from './hoursTracker';
@@ -491,31 +491,28 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             .filter(shift => !shift.isSample);
         const build = (cssClasses: string[]) => buildDeclarationNote({
             employer, start, end, shifts, showOtherNames, cssClasses,
-            // Same store as the dashboard shows: unknown or empty names are the first store.
-            displayName: storeNameResolver(this.settings),
+            // Same workplaces as pay: a removed store is its own, empty or unreadable names are the first store.
+            displayName: storeNameResolver(this.settings, this.shiftData.shifts),
             vacationPeriods: parseVacationPeriods(this.settings.vacationPeriods || []),
             now: new Date()
         });
         const name = declarationFileName(employer.name, start, end);
         const previous = this.exportFile(name);
-        if (!previous) {
-            const file = await this.writeVaultFile(name, build(mergeCssClasses(undefined, this.settings.noteCssClass)));
-            await this.app.workspace.getLeaf(true).openFile(file);
-            return;
-        }
         // Saving again keeps the name and notes the person wrote; a sheet with corrections in it is never replaced.
-        const fm = this.app.metadataCache.getFileCache(previous)?.frontmatter;
+        const fm = previous ? this.app.metadataCache.getFileCache(previous)?.frontmatter : undefined;
         const fresh = build(mergeCssClasses(fm?.cssclasses ?? fm?.cssclass, this.settings.noteCssClass));
-        const merged = mergeDeclarationNote(await this.app.vault.read(previous), fresh);
-        if (merged !== null) {
-            const file = await this.writeVaultFile(name, merged, current => mergeDeclarationNote(current, fresh) ?? current);
-            await this.app.workspace.getLeaf(true).openFile(file);
-            return;
+        const saved = new Map<string, string>();
+        for (let n = 1; ; n++) {
+            const path = n === 1 ? name : numberedFileName(name, n);
+            const file = this.exportFile(path);
+            if (!file) break;
+            saved.set(path, await this.app.vault.read(file));
         }
-        let n = 2;
-        while (this.exportFile(numberedFileName(name, n))) n++;
-        const file = await this.writeVaultFile(numberedFileName(name, n), fresh);
-        new Notice(tr(`${name.replace(/\.md$/, '')} has your own changes, so this sheet was saved as a new note.`, `${name.replace(/\.md$/, '')} 里有你改过的内容，这次另存为新笔记。`));
+        const target = resaveTarget(name, path => saved.get(path) ?? null, fresh);
+        const file = target.created
+            ? await this.writeVaultFile(target.path, target.content)
+            : await this.writeVaultFile(target.path, target.content, current => mergeDeclarationNote(current, fresh) ?? current);
+        if (target.path !== name) new Notice(tr(`${name.replace(/\.md$/, '')} has your own changes, so this sheet was saved in ${target.path.replace(/\.md$/, '')}.`, `${name.replace(/\.md$/, '')} 里有你改过的内容，这次存进 ${target.path.replace(/\.md$/, '')}。`));
         await this.app.workspace.getLeaf(true).openFile(file);
     }
 

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { moment } from 'obsidian';
-import { buildDeclarationNote, declarationFileName, declarationRange, mergeDeclarationNote, numberedFileName, storeNameResolver, summarizeDeclaration, DeclarationInput } from '../src/declaration';
+import { buildDeclarationNote, declarationFileName, declarationRange, mergeDeclarationNote, numberedFileName, resaveTarget, storeNameResolver, summarizeDeclaration, DeclarationInput } from '../src/declaration';
 import { expandShiftsInRange } from '../src/shiftRange';
 import { Shift, StoreConfig, findStoreConfig, normalizeStoreConfigs } from '../src/data';
 
@@ -95,6 +95,26 @@ test('a shift with an empty or unknown store name belongs to the same store as o
     const forSecond = summarizeDeclaration(input(odd, { employer: stores[1], showOtherNames: true }));
     assert.deepEqual(forSecond.otherWorkplaces, ['ローソン新宿']);
     assert.equal(forSecond.otherHours, 10);
+});
+
+test('a store removed from settings is another workplace, as pay keeps it apart; only empty or unreadable names are the first store', () => {
+    // Saved with pay at a store since removed (pay keeps its old wage: knowsStore is false and the wage is set).
+    const removed = shift('2026-12-08', '昔の店', 5);
+    const empty = shift('2026-12-09', '', 3);
+    // A name in no settings and with no pay saved: pay recalculates it at the first store, so the sheet does too.
+    const unreadable = shift('2026-12-10', '読めない店', 2, { calculatedWage: 0 });
+    const odd = [removed, empty, unreadable];
+    const resolve = storeNameResolver({ storeConfigs: stores } as never, odd);
+    assert.equal(resolve('昔の店'), '昔の店');
+    assert.equal(resolve(''), 'ローソン新宿');
+    assert.equal(resolve('読めない店'), 'ローソン新宿');
+
+    const forFirst = summarizeDeclaration(input(odd, { displayName: resolve, showOtherNames: true }));
+    assert.deepEqual(forFirst.otherWorkplaces, ['昔の店']);
+    assert.equal(forFirst.otherHours, 5);
+    const note = buildDeclarationNote(input(odd, { displayName: resolve, showOtherNames: true }));
+    assert.match(note, /計10時間（他の勤務先5時間・当店5時間）/);
+    assert.doesNotMatch(note, /12\/8（火） \|[^\n]*17:00/, 'the removed store is not among this store\'s scheduled shifts');
 });
 
 test('the busiest 7 days combine both sides and only compare windows mostly inside the period', () => {
@@ -287,11 +307,33 @@ test('a sheet whose generated lines were corrected by hand is never overwritten'
 test('saving passes through the merge and falls back to a new numbered note with a notice', () => {
     const main = readFileSync('src/main.ts', 'utf8');
     const save = main.slice(main.indexOf('async saveDeclarationNote'), main.indexOf('async exportIcs'));
-    assert.match(save, /mergeDeclarationNote\(await this\.app\.vault\.read\(previous\), fresh\)/);
-    assert.match(save, /numberedFileName\(name, n\)/);
     assert.match(save, /new Notice\(/);
-    assert.match(save, /displayName: storeNameResolver\(this\.settings\)/);
+    assert.match(save, /displayName: storeNameResolver\(this\.settings, this\.shiftData\.shifts\)/);
+    assert.match(save, /resaveTarget\(/);
     assert.doesNotMatch(save, /writeVaultFile\(name, (content|fresh)\)/, 'never a bare overwrite of the existing sheet');
+});
+
+test('a corrected sheet saved again updates the newest untouched numbered copy instead of adding (3), (4), …', () => {
+    const name = '勤務時間の申告 A 2026-12-01 to 2026-12-31.md';
+    const corrected = first.replace(/(12\/8（火） \| )4( \| )4/, '$15$25');
+    // Main note corrected by hand, (2) as the plugin wrote it: (2) is updated.
+    let files = new Map([[name, corrected], [numberedFileName(name, 2), first]]);
+    let target = resaveTarget(name, f => files.get(f) ?? null, second);
+    assert.equal(target.path, numberedFileName(name, 2));
+    assert.equal(target.content, mergeDeclarationNote(first, second));
+    assert.equal(target.created, false);
+    // Saving the same again lands on (2) again.
+    files.set(target.path, target.content);
+    assert.equal(resaveTarget(name, f => files.get(f) ?? null, second).path, numberedFileName(name, 2));
+    // (2) corrected too: a new (3), with the fresh sheet.
+    files = new Map([[name, corrected], [numberedFileName(name, 2), corrected]]);
+    target = resaveTarget(name, f => files.get(f) ?? null, second);
+    assert.deepEqual(target, { path: numberedFileName(name, 3), content: second, created: true });
+    // Untouched main note: merged in place, as before.
+    target = resaveTarget(name, f => (f === name ? first : null), second);
+    assert.deepEqual(target, { path: name, content: mergeDeclarationNote(first, second), created: false });
+    // No note yet.
+    assert.deepEqual(resaveTarget(name, () => null, second), { path: name, content: second, created: true });
 });
 
 test('the printed table can never be wider than the page', () => {

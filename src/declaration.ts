@@ -1,5 +1,5 @@
 import { moment } from './time';
-import { Shift, StoreConfig, WageSettingsFallback, getStoreDisplayName } from './data';
+import { Shift, StoreConfig, WageSettingsFallback, getStoreDisplayName, knowsStore } from './data';
 import { HoursTracker, VacationPeriod } from './hoursTracker';
 import { ISA_STUDENT_WORK_URL } from './ruleNotes';
 
@@ -27,8 +27,8 @@ export interface DeclarationInput {
     /** Write the other workplaces' names instead of 他の勤務先1, 2, … */
     showOtherNames: boolean;
     /**
-     * The configured store a shift belongs to, by name. Use storeNameResolver so the sheet agrees
-     * with the dashboard: aliases are one workplace, and a name not in settings is the first store.
+     * The workplace a shift belongs to, by name. Use storeNameResolver so the sheet agrees with pay:
+     * aliases are one workplace, a removed store is its own, an empty name is the first store.
      */
     displayName: (storeName: string) => string;
     now: Date;
@@ -64,11 +64,19 @@ function jpDate(date: string, withYear = false): string {
 }
 
 /**
- * Store names as the dashboard and pay use them (findStoreConfig): a name or alias of a configured
- * store, and anything else (an empty name, a store since removed) the first store.
+ * Store names as pay uses them: a name or alias of a configured store is that store; a store since
+ * removed from settings, whose shifts keep the pay they were saved with (knowsStore false, pay set),
+ * is a workplace of its own under its saved name; anything else (an empty or unreadable name) is the
+ * first store, as findStoreConfig does.
  */
-export function storeNameResolver(settings: WageSettingsFallback): (storeName: string) => string {
-    return storeName => getStoreDisplayName(settings, storeName);
+export function storeNameResolver(settings: WageSettingsFallback, shifts: Shift[] = []): (storeName: string) => string {
+    const removed = new Set(shifts
+        .filter(shift => (shift.storeName || '').trim() && !knowsStore(settings, shift.storeName) && shift.calculatedWage > 0)
+        .map(shift => shift.storeName.trim()));
+    return storeName => {
+        const name = (storeName || '').trim();
+        return removed.has(name) ? name : getStoreDisplayName(settings, storeName);
+    };
 }
 
 function counted(shift: Shift): boolean {
@@ -300,6 +308,24 @@ function ownProperties(frontmatter: string): string[] {
         if (keep && line.trim()) kept.push(line);
     }
     return kept;
+}
+
+/**
+ * Where saving a sheet again goes. An untouched note is merged in place. When the person corrected
+ * it, the newest numbered copy is merged instead if that one is untouched, so saving again does not
+ * add (3), (4), …; otherwise the fresh sheet becomes the next numbered note.
+ */
+export function resaveTarget(name: string, read: (path: string) => string | null, fresh: string): { path: string; content: string; created: boolean } {
+    const existing = read(name);
+    if (existing === null) return { path: name, content: fresh, created: true };
+    const merged = mergeDeclarationNote(existing, fresh);
+    if (merged !== null) return { path: name, content: merged, created: false };
+    let n = 2;
+    while (read(numberedFileName(name, n)) !== null) n++;
+    const newest = n > 2 ? read(numberedFileName(name, n - 1)) : null;
+    const mergedNewest = newest === null ? null : mergeDeclarationNote(newest, fresh);
+    if (mergedNewest !== null) return { path: numberedFileName(name, n - 1), content: mergedNewest, created: false };
+    return { path: numberedFileName(name, n), content: fresh, created: true };
 }
 
 /** Another file name for the same sheet, when the saved one has the person's corrections. */
