@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **AI model picker.** A model you pick from the list is saved, so Test and requests use the model the menu shows. With no model chosen the menu says *Choose a model*; for Claude Code, Codex and Antigravity on this computer it says *Use the CLI's default*, and the program keeps choosing its own model as before. Opening settings never changes a saved model. Gemini through Antigravity (agy) on this computer is now one of the services that need no key (desktop only).
 - **Time card overview (optional).** Settings → Overview look → Time card: the busiest 7 days in h:mm out of 28 h with a stamp saying how long is left, how long the selected day can still take, each shift of those days, and this month's pay split into worked and still ahead. Pick a day in the calendar and the card answers for that day. The original cards stay the default.
 - **Adding a shift is quicker.** The dialog has a date field, so any day can be entered from it, and up to four usual shifts as chips above the form: one tap fills store, times and break. The form starts from the shift usually worked on that weekday. In Chinese the button now reads 记一班 instead of 加班次, which read as overtime.
 - **Calendar capsules show the start hour.** In a sidebar 380 px wide or less, each capsule shows the shift's start hour in the store colour instead of a store name cut in half, and weekdays use one character. Hover still shows the whole shift.
