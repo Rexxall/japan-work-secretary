@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The hours sheet counts hours on the day they were worked.** A night shift 22:00–06:00 is 2 h on its date and 6 h the next day (also into the next month's sheet), so a long-vacation day with a night shift before it shows its real total and *over 8 h* when it is. The busiest 7 days are taken from every week that touches the sheet's term days, so a busy week that started a few days before the sheet is never left out.
 - A shift saved as `00:00–24:00` or starting at `24:00` keeps its times when you save it without changing them (the time field shows 24:00 as 00:00). On a long-vacation day in a week that is not all vacation, the time card answers with whichever is smaller: the 8-hour day or what is left of the 28 hours.
 - **Antigravity (agy) answers come back whole, and leftovers are shown.** The full answer from agy's final line is used instead of the pieces streamed before it; an answer that arrives just before the time limit is kept even if cleanup runs past it; and when agy keeps a copy of a request (no conversation id came back, or deleting it failed), a notice says so with the command to remove it, instead of only the developer console.
 - **Night shifts saved by 1.9.2 as `22:00–25:00` are paid again.** They are read as `22:00–01:00` on load, so their hours and pay are counted instead of showing NaN; reading the same roster again finds them instead of adding a second one.

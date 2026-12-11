@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { moment } from 'obsidian';
-import { buildDeclarationNote, declarationFileName, declarationRange, mergeDeclarationNote, numberedFileName, resaveTarget, storeNameResolver, summarizeDeclaration, DeclarationInput } from '../src/declaration';
+import { buildDeclarationNote, declarationFileName, splitByDay, declarationRange, mergeDeclarationNote, numberedFileName, resaveTarget, storeNameResolver, summarizeDeclaration, DeclarationInput } from '../src/declaration';
 import { expandShiftsInRange } from '../src/shiftRange';
 import { Shift, StoreConfig, findStoreConfig, normalizeStoreConfigs } from '../src/data';
 
@@ -117,7 +117,7 @@ test('a store removed from settings is another workplace, as pay keeps it apart;
     assert.doesNotMatch(note, /12\/8（火） \|[^\n]*17:00/, 'the removed store is not among this store\'s scheduled shifts');
 });
 
-test('the busiest 7 days combine both sides and only compare windows mostly inside the period', () => {
+test('the busiest 7 days combine both sides, and every window touching the period counts', () => {
     // 6 h on each of Dec 3-6 at another shop, then 4 h here on Dec 7 and 9: Dec 3-9 holds 32 h.
     const shifts = [
         ...['2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'].map(d => shift(d, '松屋高田馬場', 6)),
@@ -128,9 +128,9 @@ test('the busiest 7 days combine both sides and only compare windows mostly insi
     const before = summarizeDeclaration(input(shifts, { start: '2026-11-30', end: '2026-12-06' }));
     assert.deepEqual(before.peak, { start: '2026-12-03', end: '2026-12-09', total: 32, other: 24, here: 8, mixesVacation: false });
     assert.match(buildDeclarationNote(input(shifts, { start: '2026-11-30', end: '2026-12-06' })), /28時間を4時間超えています/);
-    // The week of Dec 7 holds only three, so it compares Dec 4-10 onward: 18 h there plus 8 h here.
+    // The week of Dec 7 shows it too: Dec 3-9 reaches into it, and a busy week is never left out of a sheet it touches.
     const s = summarizeDeclaration(input(shifts));
-    assert.deepEqual(s.peak, { start: '2026-12-04', end: '2026-12-10', total: 26, other: 18, here: 8, mixesVacation: false });
+    assert.deepEqual(s.peak, { start: '2026-12-03', end: '2026-12-09', total: 32, other: 24, here: 8, mixesVacation: false });
     assert.equal(s.otherHours, 0, 'only hours inside the period are listed as the other workplaces\' total');
 });
 
@@ -357,4 +357,13 @@ test('hours stored rounded to two places add up to whole minutes: six times 4 h 
     const six = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12'].map(d => shift(d, '松屋高田馬場', 4.67));
     const sum = summarizeDeclaration(input(six));
     assert.equal(sum.peak?.total, 28);
+});
+
+test('a night shift counts on the days it was worked: 22:00–06:00 is 2 h on its date and 6 h the next day', () => {
+    const night = { ...shift('2026-12-14', '松屋高田馬場', 8), startTime: '22:00', endTime: '06:00' };
+    const pieces = splitByDay(night as never);
+    assert.deepEqual(pieces.map((p: { date: string; startTime: string; endTime: string; calculatedHours: number }) => [p.date, p.startTime, p.endTime, p.calculatedHours]), [['2026-12-14', '22:00', '24:00', 2], ['2026-12-15', '00:00', '06:00', 6]]);
+    const day = { ...shift('2026-12-15', '松屋高田馬場', 5), startTime: '12:00', endTime: '17:00' };
+    const s = summarizeDeclaration(input([night, day] as never, { start: '2026-12-15', end: '2026-12-21', vacationPeriods: [{ start: '2026-12-01', end: '2026-12-31' }] }));
+    assert.deepEqual(s.vacationDaysOver.map((d: { date: string; hours: number }) => [d.date, d.hours]), [['2026-12-15', 11]]);
 });

@@ -489,8 +489,8 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
     async saveDeclarationNote(employerName: string, start: string, end: string, showOtherNames: boolean) {
         const stores = normalizeStoreConfigs(this.settings.storeConfigs);
         const employer = stores.find(store => store.name === employerName) ?? stores[0];
-        // Three days either side so every 7-day window the sheet compares is complete.
-        const shifts = expandShiftsInRange(this.shiftData, this.settings, moment(start, 'YYYY-MM-DD').subtract(3, 'days'), moment(end, 'YYYY-MM-DD').add(3, 'days'))
+        // Six days either side so every 7-day window touching the period is complete.
+        const shifts = expandShiftsInRange(this.shiftData, this.settings, moment(start, 'YYYY-MM-DD').subtract(6, 'days'), moment(end, 'YYYY-MM-DD').add(6, 'days'))
             .filter(shift => !shift.isSample);
         const build = (cssClasses: string[]) => buildDeclarationNote({
             employer, start, end, shifts, showOtherNames, cssClasses,

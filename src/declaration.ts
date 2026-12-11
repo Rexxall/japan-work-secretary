@@ -83,11 +83,50 @@ function counted(shift: Shift): boolean {
     return !shift.isPaidLeave && !shift.isSample;
 }
 
+const minutesOf = (time: string) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(time);
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+
+/**
+ * A shift as the days it falls on: a night shift 22:00–06:00 is 22:00–24:00 on its date and 00:00–06:00 the next
+ * day, its hours shared by the time on each side of midnight. The 8-hour day, the 28-hour week and the month a
+ * sheet covers all count hours on the day they were worked. Exposed for tests.
+ */
+export function splitByDay(shift: Shift): Shift[] {
+    const start = minutesOf(shift.startTime);
+    let end = minutesOf(shift.endTime);
+    if (start === null || end === null) return [shift];
+    if (end <= start) end += 1440;
+    const hours = shift.calculatedHours || 0;
+    const pieces: Shift[] = [];
+    for (let from = start; from < end;) {
+        const dayIndex = Math.floor(from / 1440);
+        const to = Math.min(end, (dayIndex + 1) * 1440);
+        const share = (to - from) / (end - start);
+        pieces.push({
+            ...shift,
+            date: moment(shift.date, 'YYYY-MM-DD').add(dayIndex, 'days').format('YYYY-MM-DD'),
+            startTime: hhmm(from - dayIndex * 1440),
+            endTime: hhmm(to - dayIndex * 1440),
+            calculatedHours: Math.round(hours * share * 60) / 60
+        });
+        from = to;
+    }
+    // Rounding to the minute must not add or lose time: the last piece takes what is left.
+    const rest = Math.round(hours * 60) / 60 - pieces.slice(0, -1).reduce((sum, piece) => sum + piece.calculatedHours, 0);
+    if (pieces.length) pieces[pieces.length - 1]!.calculatedHours = Math.round(rest * 60) / 60;
+    return pieces;
+}
+
 /** Hours and windows behind the sheet. Exposed for tests. */
 export function summarizeDeclaration(input: DeclarationInput): DeclarationSummary & { days: string[]; otherByDay: Map<string, Map<string, number>>; hereByDay: Map<string, Shift[]>; labelOf: (storeName: string) => string } {
     const tracker = new HoursTracker(input.vacationPeriods);
     // Hours are stored to two places (4 h 40 min as 4.67); back to whole minutes so six of them make 28, not 28.02.
-    const shifts = input.shifts.filter(counted).map(shift => ({ ...shift, calculatedHours: Math.round((shift.calculatedHours || 0) * 60) / 60 }));
+    const shifts = input.shifts.filter(counted)
+        .map(shift => ({ ...shift, calculatedHours: Math.round((shift.calculatedHours || 0) * 60) / 60 }))
+        .flatMap(splitByDay);
     const inPeriod = (date: string) => date >= input.start && date <= input.end;
     const isHere = (shift: Shift) => input.displayName(shift.storeName) === input.employer.name;
 
@@ -124,12 +163,11 @@ export function summarizeDeclaration(input: DeclarationInput): DeclarationSummar
         otherHours += shift.calculatedHours || 0;
     }
 
-    // 7-day windows with most of their days inside the period: with the sheets before and after it,
-    // every window is checked once, and none is mostly days the table does not show.
+    // Every 7-day window that touches the period: a busy week that starts a few days before it still counts, so the
+    // sheet never shows less than the worst week the employer's days are part of.
     // A window made only of vacation days falls under the 8-hour daily rule instead.
     let peak: DeclarationSummary['peak'] = null;
-    const periodDays = days.length;
-    const needInside = Math.min(4, periodDays);
+    const needInside = 1;
     const first = moment(input.start, 'YYYY-MM-DD').subtract(6, 'days');
     for (let ws = first.clone(); ws.format('YYYY-MM-DD') <= input.end; ws.add(1, 'day')) {
         const start = ws.format('YYYY-MM-DD');
@@ -139,7 +177,8 @@ export function summarizeDeclaration(input: DeclarationInput): DeclarationSummar
         for (let d = ws.clone(); d.format('YYYY-MM-DD') <= end; d.add(1, 'day')) {
             const day = d.format('YYYY-MM-DD');
             if (tracker.isVacationDay(day)) vacation++;
-            if (inPeriod(day)) inside++;
+            // Only the period's term days tie a window to this sheet; its vacation days follow the 8-hour day.
+            else if (inPeriod(day)) inside++;
         }
         if (vacation === 7 || inside < needInside) continue;
         let other = 0;
