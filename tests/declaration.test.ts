@@ -308,7 +308,7 @@ test('saving passes through the merge and falls back to a new numbered note with
     const main = readFileSync('src/main.ts', 'utf8');
     const save = main.slice(main.indexOf('async saveDeclarationNote'), main.indexOf('async exportIcs'));
     assert.match(save, /new Notice\(/);
-    assert.match(save, /displayName: storeNameResolver\(this\.settings, this\.shiftData\.shifts\)/);
+    assert.match(save, /displayName: storeNameResolver\(this\.settings, \[\.\.\.this\.shiftData\.shifts, \.\.\.shifts\]\)/);
     assert.match(save, /resaveTarget\(/);
     assert.doesNotMatch(save, /writeVaultFile\(name, (content|fresh)\)/, 'never a bare overwrite of the existing sheet');
 });

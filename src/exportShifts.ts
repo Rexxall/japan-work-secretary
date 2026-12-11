@@ -77,12 +77,34 @@ const GENERATED_LINE = /^(# Pay \d{4}-\d{2}-\d{2} to |## By store$|## Shifts$|- 
  */
 export function mergePayNote(previous: string | null | undefined, fresh: string): string {
     if (!previous) return fresh;
-    const body = previous.replace(/\r\n?/g, '\n').replace(/^---\n[\s\S]*?\n---\n?/, '');
+    const text = previous.replace(/\r\n?/g, '\n');
+    const fm = /^---\n([\s\S]*?)\n---\n?/.exec(text);
+    const body = fm ? text.slice(fm[0].length) : text;
     const lines = body.split('\n');
     const marker = lines.indexOf(PAY_NOTE_NOTES_HEADING);
-    const kept = marker >= 0 ? lines.slice(marker + 1).join('\n').trim() : ownLines(lines).join('\n').trim();
-    if (!kept) return fresh;
-    return `${fresh.replace(/\n+$/, '')}\n${kept}\n`;
+    // What the person wrote above "Notes" is kept too, moved under it, so nothing they wrote is lost.
+    const above = ownLines(marker >= 0 ? lines.slice(0, marker) : lines).join('\n').trim();
+    const below = marker >= 0 ? lines.slice(marker + 1).join('\n').trim() : '';
+    const kept = [above, below].filter(Boolean).join('\n\n');
+    // Properties the person added (tags, the actual pay) stay; the ones the plugin writes are fresh.
+    const extra = fm ? ownPayProperties(fm[1]) : [];
+    let out = fresh;
+    if (extra.length) out = out.replace(/\n---\n/, () => `\n${extra.join('\n')}\n---\n`);
+    if (!kept) return out;
+    return `${out.replace(/\n+$/, '')}\n${kept}\n`;
+}
+
+const PAY_PROPERTIES = new Set(['type', 'period_start', 'period_end', 'hours', 'estimated_pay', 'updated', 'cssclasses', 'cssclass']);
+
+function ownPayProperties(frontmatter: string): string[] {
+    const kept: string[] = [];
+    let keep = false;
+    for (const line of frontmatter.split('\n')) {
+        const key = line.match(/^([^\s:#][^:]*):/)?.[1];
+        if (key !== undefined) keep = !PAY_PROPERTIES.has(key.trim());
+        if (keep && line.trim()) kept.push(line);
+    }
+    return kept;
 }
 
 /** In a note saved before the Notes heading: the plugin's lines go, and so do only the tables right under its own headings. */

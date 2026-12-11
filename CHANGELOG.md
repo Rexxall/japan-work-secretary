@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Weekly overtime over 40 h is counted for a week that runs across New Year (it was split into two half-weeks and lost).
+- With pay months starting on the 1st, the previous month compared on the income card and the *Next work month* of a saved template run to the real end of their month (29–31 days were cut to 28 or 30).
+- Saving a pay note again keeps properties you added (`actual_pay`, tags) and anything you wrote above *Notes* (moved under it); with sample shifts still shown, the note's estimated pay keeps the real shifts' overtime.
+- The time card, the 7-day card and the add-shift check count a night shift that started the day before their earliest week, on the days it was worked; on a long-vacation day the add-shift check counts the whole day, with the shifts already there.
+- On the hours sheet, weekly shifts at a store you removed count as that store's, not as the first store's or this employer's.
 - A shift at a store you removed from settings keeps the pay it was saved with: editing its date, times or break, or marking it as paid leave, asks you to add the store back first instead of working the pay out from another store's rate.
 - Settings say plainly that the names under *My name on the roster* are sent to the AI service with the roster, to find your rows.
 - An hours sheet is not overwritten when you corrected one of its hours properties (`other_hours`, the period); a `$$` in a property you added stays `$$`; a numbered copy saved again keeps its own classes. The sheet says how breaks were counted: confirmed breaks are taken off, days with an unconfirmed break count as scheduled.

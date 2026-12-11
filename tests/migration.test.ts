@@ -110,7 +110,8 @@ test('times a time field cannot show are shown as the next-morning time; a form 
 test('on a long-vacation day the time card answers with the 8-hour day, unless the week is over 28 h', () => {
     const dashboard = readFileSync('src/dashboardView.ts', 'utf8');
     assert.match(dashboard, /const dayLimited = vacationDay && !over && \(dayHours > 8 \|\| 8 - dayHours <= result\.remainingHours\);/);
-    assert.match(dashboard, /shiftsForCheck\.flatMap\(splitByDay\)\.filter\(s => s\.date === selected/, 'night shifts count on the day each part was worked');
+    assert.match(dashboard, /const shiftsForCheck = rawShifts\.flatMap\(splitByDay\);/, 'night shifts count on the day each part was worked');
+    assert.match(dashboard, /const dayHours = shiftsForCheck\.filter\(s => s\.date === selected/);
 });
 
 test('the shift form shows what it saves: a 24:00 start is the next morning, and 00:00–00:00 is the whole day', () => {
@@ -150,4 +151,18 @@ test('settings say the roster names go to the AI service with the roster', () =>
 test('weekly shifts saved by 1.9.2 past midnight are read like one-off shifts', () => {
     const main = readFileSync('src/main.ts', 'utf8');
     assert.match(main, /for \(const rs of this\.shiftData\.recurringShifts \?\? \[\]\) \{\n            const read = normalizeOvernight/);
+});
+
+// 2026-12-11 final review
+test('weekly overtime keys by ISO week-year; pay months take their own length; 7-day checks split night shifts from the day before', () => {
+    const dashboard = readFileSync('src/dashboardView.ts', 'utf8');
+    assert.match(dashboard, /const weekKey = moment\(date\)\.format\('GGGG-WW'\);/);
+    assert.match(dashboard, /const before = this\.getPeriodForDate\(start\.clone\(\)\.subtract\(1, 'day'\)\);/);
+    assert.match(dashboard, /const next = this\.getWorkMonthPeriod\(current\.end\.clone\(\)\.add\(1, 'day'\)\);/);
+    assert.equal((dashboard.match(/subtract\(7, 'days'\), this\.selectedDate\.clone\(\)\.add\(6, 'days'\)\);\n        const shiftsForCheck = rawShifts\.flatMap\(splitByDay\);/g) ?? []).length, 2);
+    assert.match(dashboard, /this\.getShifts\(anchor\.clone\(\)\.subtract\(7, 'days'\), anchor\.clone\(\)\.add\(6, 'days'\)\)\.flatMap\(splitByDay\);/);
+    assert.match(dashboard, /\} else if \(vacationDay && dayTotal > 8\) \{/, 'the 8-hour check counts the whole day');
+    assert.match(dashboard, /const real = shifts\.filter\(shift => !shift\.isSample\);\n            await this\.plugin\.savePayNote\(real, [^\n]*this\.calculateTotal\(real\)\);/);
+    const main = readFileSync('src/main.ts', 'utf8');
+    assert.match(main, /displayName: storeNameResolver\(this\.settings, \[\.\.\.this\.shiftData\.shifts, \.\.\.shifts\]\),/);
 });

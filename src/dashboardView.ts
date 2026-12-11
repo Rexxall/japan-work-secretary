@@ -220,10 +220,9 @@ export class DashboardView extends ItemView {
 
     private getPreviousPeriod(start: Moment, end: Moment): { start: Moment, end: Moment } {
         if (this.isPayrollView) {
-            return {
-                start: start.clone().subtract(1, 'month'),
-                end: end.clone().subtract(1, 'month')
-            };
+            // The pay month before, worked out from its own last day, so a month of 31 days is not cut to 28.
+            const before = this.getPeriodForDate(start.clone().subtract(1, 'day'));
+            return { start: before.start, end: before.end };
         }
 
         return {
@@ -247,8 +246,10 @@ export class DashboardView extends ItemView {
 
     private getNextWorkMonthPeriod(date: Moment): { start: Moment, end: Moment, label: string } {
         const current = this.getWorkMonthPeriod(date);
-        const start = current.start.clone().add(1, 'month');
-        const end = current.end.clone().add(1, 'month');
+        // The next pay month from the day after this one ends, so its own month length decides where it ends.
+        const next = this.getWorkMonthPeriod(current.end.clone().add(1, 'day'));
+        const start = next.start;
+        const end = next.end;
         return {
             start,
             end,
@@ -591,13 +592,13 @@ export class DashboardView extends ItemView {
     }
 
     /** Long-break, unconfirmed-break and over-8-hour notes under the 7-day figure, shared by both overview looks. */
-    private appendPeakNotes(card: HTMLElement, result: ReturnType<HoursTracker['checkPeak7DayWindow']>, tracker: HoursTracker, selected: string, shiftsForCheck: Shift[]) {
+    private appendPeakNotes(card: HTMLElement, result: ReturnType<HoursTracker['checkPeak7DayWindow']>, tracker: HoursTracker, selected: string, shiftsForCheck: Shift[], rawShifts: Shift[]) {
         if (result.mixesVacation && result.totalHoursLast7Days > 0) {
             appendMixedWeekNote(card.createDiv({ cls: `ap-notice ${result.isOverLimit ? 'is-danger' : 'is-warn'} jws-card-note` }).createDiv());
         } else if (tracker.isVacationDay(selected)) {
             card.createDiv({ cls: 'ap-notice is-good jws-card-note', text: tr('Long break: up to 8 h per day.', '长假期间：每天最多 8 小时。') });
         }
-        const unconfirmed = this.unconfirmedBreaks(shiftsForCheck, result.peakWindowStart, result.peakWindowEnd);
+        const unconfirmed = this.unconfirmedBreaks(rawShifts, result.peakWindowStart, result.peakWindowEnd);
         if (unconfirmed.dates.length > 0) {
             const dates = unconfirmed.dates.map(date => moment(date).format('M/D')).join(isZh() ? '、' : ', ');
             card.createDiv({
@@ -621,7 +622,9 @@ export class DashboardView extends ItemView {
     private renderTimeCard(parent: HTMLElement, periodWage: number, periodShifts: Shift[]): { start: string, end: string, hours: number, isOverLimit: boolean } {
         const tracker = new HoursTracker(parseVacationPeriods(this.plugin.settings.vacationPeriods || []));
         const selected = this.selectedDate.format('YYYY-MM-DD');
-        const shiftsForCheck = this.getShiftsInRange(this.selectedDate.clone().subtract(6, 'days'), this.selectedDate.clone().add(6, 'days'));
+        // From the day before the earliest week, split at midnight: a night shift counts on each day it was worked.
+        const rawShifts = this.getShiftsInRange(this.selectedDate.clone().subtract(7, 'days'), this.selectedDate.clone().add(6, 'days'));
+        const shiftsForCheck = rawShifts.flatMap(splitByDay);
         const result = tracker.checkPeak7DayWindow(shiftsForCheck, selected);
         const over = result.isOverLimit;
         const tone = over ? 'is-danger' : result.totalHoursLast7Days / 28 >= 0.85 ? 'is-warn' : '';
@@ -641,7 +644,7 @@ export class DashboardView extends ItemView {
         // A long-vacation day follows the 8-hour day, not the 28-hour week: the answer is what that day can still take.
         const vacationDay = tracker.isVacationDay(selected);
         // Night shifts count on the day each part was worked, as on the hours sheet.
-        const dayHours = shiftsForCheck.flatMap(splitByDay).filter(s => s.date === selected && !s.isPaidLeave).reduce((sum, s) => sum + (s.calculatedHours || 0), 0);
+        const dayHours = shiftsForCheck.filter(s => s.date === selected && !s.isPaidLeave).reduce((sum, s) => sum + (s.calculatedHours || 0), 0);
         const dayOver = vacationDay && dayHours > 8;
         // A week that is not all vacation still has its 28 hours: the day can take the smaller of the two.
         // Over 28 h is the bigger problem and is what the card shows then.
@@ -667,7 +670,7 @@ export class DashboardView extends ItemView {
         });
 
         const rows = card.createDiv({ cls: 'jws-tc-rows' });
-        const inWindow = shiftsForCheck
+        const inWindow = rawShifts
             .filter(s => s.date >= result.peakWindowStart && s.date <= result.peakWindowEnd && !s.isPaidLeave)
             .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
         if (inWindow.length === 0) rows.createDiv({ cls: 'jws-tc-empty', text: tr('No shifts in these 7 days.', '这 7 天还没有班。') });
@@ -681,7 +684,7 @@ export class DashboardView extends ItemView {
             row.createSpan({ cls: 'jws-tc-hours ap-num', text: formatHM(s.calculatedHours || 0) });
         }
 
-        this.appendPeakNotes(card, result, tracker, selected, shiftsForCheck);
+        this.appendPeakNotes(card, result, tracker, selected, shiftsForCheck, rawShifts);
 
         const now = moment();
         // Overtime is added to the period total, not to single shifts, so what is ahead is the rest of the total.
@@ -701,7 +704,9 @@ export class DashboardView extends ItemView {
     private renderPeakCard(parent: HTMLElement): { start: string, end: string, hours: number, isOverLimit: boolean } {
         const tracker = new HoursTracker(parseVacationPeriods(this.plugin.settings.vacationPeriods || []));
         const selected = this.selectedDate.format('YYYY-MM-DD');
-        const shiftsForCheck = this.getShiftsInRange(this.selectedDate.clone().subtract(6, 'days'), this.selectedDate.clone().add(6, 'days'));
+        // From the day before the earliest week, split at midnight: a night shift counts on each day it was worked.
+        const rawShifts = this.getShiftsInRange(this.selectedDate.clone().subtract(7, 'days'), this.selectedDate.clone().add(6, 'days'));
+        const shiftsForCheck = rawShifts.flatMap(splitByDay);
         const result = tracker.checkPeak7DayWindow(shiftsForCheck, selected);
         const ratio = result.totalHoursLast7Days / 28;
         const tone = result.isOverLimit ? 'is-danger' : ratio >= 0.85 ? 'is-warn' : 'is-good';
@@ -736,7 +741,7 @@ export class DashboardView extends ItemView {
             col.createDiv({ cls: 'jws-day-bar-label', text: day.format('D') });
         }
 
-        this.appendPeakNotes(card, result, tracker, selected, shiftsForCheck);
+        this.appendPeakNotes(card, result, tracker, selected, shiftsForCheck, rawShifts);
 
         return {
             start: result.peakWindowStart,
@@ -1485,7 +1490,7 @@ export class DashboardView extends ItemView {
             total += dayWage;
 
             // Track for weekly thresholds
-            const weekKey = moment(date).format('YYYY-GGGG-WW'); // Full year + ISO week
+            const weekKey = moment(date).format('GGGG-WW'); // ISO week-year and week: a week across New Year stays one week
             weeklyHours[weekKey] = (weeklyHours[weekKey] || 0) + totalHours;
             weeklyOtPaid[weekKey] = (weeklyOtPaid[weekKey] || 0) + dayOtHours;
             weeklyBaseWage[weekKey] = Math.max(weeklyBaseWage[weekKey] || 0, ...dayShifts.map(s => Number(getStoreWageBand(this.plugin.settings, s.storeName, s.date).baseWage)));
@@ -1658,7 +1663,9 @@ class ShiftShareModal extends Modal {
             const r = range();
             if (!r) return;
             const shifts = this.getShifts(r.start, r.end);
-            await this.plugin.savePayNote(shifts, r.start.format('YYYY-MM-DD'), r.end.format('YYYY-MM-DD'), this.calculateTotal(shifts));
+            // Sample shifts are left out before the total, so the real shifts keep their overtime.
+            const real = shifts.filter(shift => !shift.isSample);
+            await this.plugin.savePayNote(real, r.start.format('YYYY-MM-DD'), r.end.format('YYYY-MM-DD'), this.calculateTotal(real));
             this.close();
         });
         icsBtn.onClickEvent(async () => {
@@ -2110,9 +2117,13 @@ class QuickAddShiftModal extends Modal {
             }
             const anchor = moment(this.date, 'YYYY-MM-DD');
             const tracker = new HoursTracker(parseVacationPeriods(this.plugin.settings.vacationPeriods || []));
-            const existing = this.getShifts(anchor.clone().subtract(6, 'days'), anchor.clone().add(6, 'days'));
+            // Split at midnight, from the day before the earliest week, as the time card and the hours sheet count.
+            const existing = this.getShifts(anchor.clone().subtract(7, 'days'), anchor.clone().add(6, 'days')).flatMap(splitByDay);
             const candidate = { id: 'candidate', date: this.date, startTime: times.start, endTime: times.end, storeName: storeSelect.value, calculatedHours: res.totalHours, calculatedWage: res.wageAmount } as Shift;
-            const result = tracker.checkPeak7DayWindow([...existing, candidate], this.date);
+            const withCandidate = [...existing, ...splitByDay(candidate)];
+            const result = tracker.checkPeak7DayWindow(withCandidate, this.date);
+            // The whole day with this shift, other shifts that day included.
+            const dayTotal = Math.round(withCandidate.filter(s => s.date === this.date && !s.isPaidLeave).reduce((sum, s) => sum + (s.calculatedHours || 0), 0) * 100) / 100;
             const range = `${moment(result.peakWindowStart).format('M/D')}–${moment(result.peakWindowEnd).format('M/D')}`;
             check.empty();
             check.removeClass('is-good', 'is-warn', 'is-danger');
@@ -2123,9 +2134,9 @@ class QuickAddShiftModal extends Modal {
                 text.createEl('strong', { text: tr(`This makes ${result.totalHoursLast7Days} h in ${range}.`, `这样 ${range} 共 ${result.totalHoursLast7Days} 小时。`) });
                 text.appendText(tr(' That is over 28 h in 7 days. ', '这样 7 天内会超过 28 小时。'));
                 if (result.mixesVacation) appendMixedWeekNote(text);
-            } else if (vacationDay && res.totalHours > 8) {
+            } else if (vacationDay && dayTotal > 8) {
                 check.addClass('is-danger');
-                text.appendText(tr(`Long-break day: ${res.totalHours} h is over 8 h.`, `长假日：${res.totalHours} 小时超过 8 小时。`));
+                text.appendText(tr(`Long-break day: ${dayTotal} h that day is over 8 h.`, `长假日：当天共 ${dayTotal} 小时，超过 8 小时。`));
             } else if (vacationDay && !result.mixesVacation) {
                 check.addClass('is-good');
                 text.appendText(tr('Long-break day: up to 8 h per day.', '长假日：每天最多 8 小时。'));

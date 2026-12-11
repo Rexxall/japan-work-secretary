@@ -479,8 +479,8 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
     /** A note with every shift and the estimated pay, to compare with the payslip. */
     async savePayNote(allShifts: Shift[], start: string, end: string, total: number) {
         // Sample shifts are for looking around only.
+        // The caller leaves sample shifts out before working out the total, overtime included.
         const shifts = allShifts.filter(shift => !shift.isSample);
-        if (shifts.length !== allShifts.length) total = shifts.reduce((sum, shift) => sum + (shift.calculatedWage || 0), 0);
         const name = `Pay ${start} to ${end}.md`;
         // The tables are rewritten each time; classes the user added and anything under "Notes" stay.
         const previous = this.exportFile(name);
@@ -501,7 +501,8 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         const build = (cssClasses: string[]) => buildDeclarationNote({
             employer, start, end, shifts, showOtherNames, cssClasses,
             // Same workplaces as pay: a removed store is its own, empty or unreadable names are the first store.
-            displayName: storeNameResolver(this.settings, this.shiftData.shifts),
+            // Weekly shifts at a removed store count as that store too, not the first one.
+            displayName: storeNameResolver(this.settings, [...this.shiftData.shifts, ...shifts]),
             vacationPeriods: parseVacationPeriods(this.settings.vacationPeriods || []),
             now: new Date()
         });

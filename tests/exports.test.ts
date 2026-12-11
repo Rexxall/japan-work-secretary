@@ -100,3 +100,17 @@ test('saving a pay note again keeps your own table, in an old note or one saved 
     const crlf = (fresh + 'my note\n| mine | 1 |\n').replace(/\n/g, '\r\n');
     assert.match(mergePayNote(crlf, fresh), /\| mine \| 1 \|/);
 });
+
+// 2026-12-11 final review: nothing the person wrote in a pay note is lost on saving again
+test('saving a pay note again keeps added properties and writing above Notes', () => {
+    const first = buildPayNote([shift('a', '2026-11-02', '17:00', '22:00', 'Store A', 5, 6000)], '2026-11-01', '2026-11-30', 6000, new Date());
+    const edited = first
+        .replace('\n---\n', () => '\nactual_pay: 98500\ntags: [payslip]\n---\n')
+        .replace('## By store', 'Checked against the slip on 12/1.\n\n## By store');
+    const fresh = buildPayNote([shift('a', '2026-11-02', '17:00', '22:00', 'Store A', 5, 6000)], '2026-11-01', '2026-11-30', 6000, new Date());
+    const merged = mergePayNote(edited, fresh);
+    assert.match(merged, /^actual_pay: 98500$/m);
+    assert.match(merged, /^tags: \[payslip\]$/m);
+    assert.match(merged, /Checked against the slip on 12\/1\./);
+    assert.equal((merged.match(/^estimated_pay:/gm) ?? []).length, 1);
+});
