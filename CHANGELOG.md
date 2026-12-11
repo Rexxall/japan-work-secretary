@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.0
 
 - Weekly overtime over 40 h is counted for a week that runs across New Year (it was split into two half-weeks and lost).
 - With pay months starting on the 1st, the previous month compared on the income card and the *Next work month* of a saved template run to the real end of their month (29–31 days were cut to 28 or 30).
