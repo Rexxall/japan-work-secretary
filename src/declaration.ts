@@ -279,7 +279,7 @@ export function buildDeclarationNote(input: DeclarationInput): string {
     lines.push(
         '',
         [
-            '数字の単位は時間で、休憩時間と有給休暇は含めていません。',
+            '数字の単位は時間で、有給休暇は含めていません。休憩時間は、確認済みの日は差し引き、未確認の日はシフトどおりの時間で数えています。',
             s.peak ? '「最も多い連続7日間」は、対象期間の授業期間の日を1日でも含む7日間を、起点を1日ずつずらしてすべて合計し、最も多かった期間です。長期休業の日だけで対象期間に入る7日間は、28時間を超える場合に示します。' : '',
             s.vacationDaysOver.length === 0 ? '' : s.vacationDaysOver.length > 3 ? '備考の「8時間超」は他の勤務先と当店の合計で判断しています。' : '長期休業中の「計」は他の勤務先と当店の合計です。'
         ].join(''),
@@ -289,8 +289,10 @@ export function buildDeclarationNote(input: DeclarationInput): string {
         `作成日：${created}\u3000\u3000氏名：${NAME_BLANK}`,
         ''
     );
-    const body = lines.slice(lines.indexOf('---', 1) + 1).join('\n');
-    return lines.join('\n').replace(SHEET_HASH_PLACEHOLDER, `sheet_hash: "${sheetHash(body)}"`);
+    const end = lines.indexOf('---', 1);
+    const body = lines.slice(end + 1).join('\n');
+    const hash = sheetHash(body, lines.slice(1, end).join('\n'));
+    return lines.join('\n').replace(SHEET_HASH_PLACEHOLDER, () => `sheet_hash: "${hash}"`);
 }
 
 const SHEET_HASH_PLACEHOLDER = 'sheet_hash: PLACEHOLDER';
@@ -303,10 +305,14 @@ function isGenerated(line: string): boolean {
     return GENERATED_LINE.test(line.trim());
 }
 
-/** FNV-1a over the generated lines, with the name the person wrote in left out. */
-function sheetHash(body: string): string {
-    const text = body.replace(/\r\n/g, '\n').split('\n').filter(isGenerated)
-        .map(line => line.trim().replace(/氏名：.*$/, '氏名：')).join('\n');
+/** Properties the plugin writes whose value the person may correct; a change to one keeps the sheet. */
+const CHECKED_PROPERTIES = /^(type|employer|period_start|period_end|other_hours):/;
+
+/** FNV-1a over the generated lines and the hours properties, with the name the person wrote in left out. */
+function sheetHash(body: string, frontmatter = ''): string {
+    const props = frontmatter.replace(/\r\n/g, '\n').split('\n').map(line => line.trim()).filter(line => CHECKED_PROPERTIES.test(line));
+    const text = [...props, ...body.replace(/\r\n/g, '\n').split('\n').filter(isGenerated)
+        .map(line => line.trim().replace(/氏名：.*$/, '氏名：'))].join('\n');
     let hash = 0x811c9dc5;
     for (let i = 0; i < text.length; i++) {
         hash ^= text.charCodeAt(i);
@@ -326,7 +332,7 @@ export function mergeDeclarationNote(previous: string, fresh: string): string | 
     const fm = text.match(/^---\n([\s\S]*?)\n---\n?/);
     const stored = fm?.[1].match(/^sheet_hash: "?([0-9a-f]{8})"?$/m)?.[1];
     const body = fm ? text.slice(fm[0].length) : text;
-    if (!stored || sheetHash(body) !== stored) return null;
+    if (!stored || sheetHash(body, fm?.[1] ?? '') !== stored) return null;
 
     const lines = body.split('\n');
     const name = lines.find(line => line.trim().startsWith('作成日：'))?.match(/氏名：(.*)$/)?.[1].trim() ?? '';
@@ -335,7 +341,8 @@ export function mergeDeclarationNote(previous: string, fresh: string): string | 
 
     // Properties the person added (tags, a status) stay; the ones the plugin writes are fresh.
     const extra = fm ? ownProperties(fm[1]) : [];
-    if (extra.length) out = out.replace(/\n---\n/, `\n${extra.join('\n')}\n---\n`);
+    // A function, so a "$$" in a property stays "$$".
+    if (extra.length) out = out.replace(/\n---\n/, () => `\n${extra.join('\n')}\n---\n`);
 
     const own = lines.filter(line => !isGenerated(line)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
     return own ? `${out.replace(/\n+$/, '')}\n\n${own}\n` : out;

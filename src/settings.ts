@@ -234,12 +234,12 @@ export class JapanWorkSecretarySettingTab extends PluginSettingTab {
 					{
 						type: 'page',
 						name: tr('AI service', 'AI 服务'),
-						desc: tr('Optional. Only used when you read shifts from selected text or from images in a note; the text or image is sent to this service then, and nothing else. Wages, limits and the calendar work without it.', '可不设。只在“从选中文字／笔记图片读取班次”时使用，那时才把这段文字或图片发给这个服务，别的不发。工资、工时上限和日历都不需要它。'),
+						desc: tr('Optional. Only used when you read shifts from selected text or from images in a note; the text or image is sent to this service then, with your names on the roster (below) so it can find your rows; nothing else. Wages, limits and the calendar work without it.', '可不设。只在“从选中文字／笔记图片读取班次”时使用，那时才把这段文字或图片，连同下面“我在班表上的名字”（用来找出你的班），发给这个服务；别的不发。工资、工时上限和日历都不需要它。'),
 						displayValue: () => `${this.plugin.ai.provider(settings.ai).name} · ${settings.ai.model}`,
 						status: () => (this.plugin.ai.hasKey(settings.ai) ? null : 'warning'),
 						page: () => new AiServicePage(this)
 					},
-					{ name: tr('My name on the roster', '我在班表上的名字'), desc: tr('Only these names’ shifts are read from a whole-store roster. Comma separated.', '整店班表只读这些名字的班。用逗号隔开。'), aliases: ['roster', 'name', 'シフト表', '名字', '班表'], control: { type: 'text', key: 'rosterNames', placeholder: tr('For example Li, リ, 李', '例如 李, リ, Li') } }
+					{ name: tr('My name on the roster', '我在班表上的名字'), desc: tr('Only these names’ shifts are read from a whole-store roster. They are sent to the AI service with the roster. Comma separated.', '整店班表只读这些名字的班。读班表时会随班表一起发给 AI 服务。用逗号隔开。'), aliases: ['roster', 'name', 'シフト表', '名字', '班表'], control: { type: 'text', key: 'rosterNames', placeholder: tr('For example Li, リ, 李', '例如 李, リ, Li') } }
 				]
 			},
 			{

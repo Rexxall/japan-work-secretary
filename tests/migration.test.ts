@@ -132,3 +132,22 @@ test('the records page does not add a shift with an emptied date or time', () =>
     const add = dashboard.slice(dashboard.indexOf("tr('Add to records', '加入记录')"), dashboard.indexOf("tr('Add to records', '加入记录')") + 700);
     assert.match(add, /const missing = shiftFormProblem\(dateInput\.value, startInput\.value, endInput\.value\);/);
 });
+
+// 2026-12-11 patch rule: no pay recorded wrong, nothing sent unsaid
+test('a shift at a removed store keeps its saved pay when edited or marked paid leave', () => {
+    const dashboard = readFileSync('src/dashboardView.ts', 'utf8');
+    assert.match(dashboard, /const keepsPay = !knowsStore\(this\.plugin\.settings, storeSelect\.value\) && this\.shift\.calculatedWage > 0;/);
+    assert.match(dashboard, /if \(!keepsPay\) \{\n                const calculator = new WageCalculator/);
+    assert.match(dashboard, /if \(!knowsStore\(this\.plugin\.settings, shift\.storeName\) && shift\.calculatedWage > 0\) \{\n                                new Notice/);
+});
+
+test('settings say the roster names go to the AI service with the roster', () => {
+    const settings = readFileSync('src/settings.ts', 'utf8');
+    assert.match(settings, /with your names on the roster \(below\) so it can find your rows/);
+    assert.match(settings, /They are sent to the AI service with the roster\./);
+});
+
+test('weekly shifts saved by 1.9.2 past midnight are read like one-off shifts', () => {
+    const main = readFileSync('src/main.ts', 'utf8');
+    assert.match(main, /for \(const rs of this\.shiftData\.recurringShifts \?\? \[\]\) \{\n            const read = normalizeOvernight/);
+});

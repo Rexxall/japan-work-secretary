@@ -185,6 +185,12 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         // Stored hours and pay follow the current rules (unentered breaks, late-night hours, holiday by calendar day),
         // including shifts saved by older versions.
         const calculator = new WageCalculator(this.settings);
+        // A weekly shift saved by 1.9.2 as 22:00–25:00 is read the same way, so its days are paid too; one that would
+        // move to the next weekday (a 25:00 start) is left as it is.
+        for (const rs of this.shiftData.recurringShifts ?? []) {
+            const read = normalizeOvernight({ date: '2000-01-03', startTime: rs.startTime, endTime: rs.endTime });
+            if (read.date === '2000-01-03') { rs.startTime = read.startTime; rs.endTime = read.endTime; }
+        }
         for (const shift of this.shiftData.shifts) {
             // 1.9.2 saved roster times past midnight as they were written (22:00–25:00), which no calculation reads;
             // they become the times it does (22:00–01:00), the same as a roster read now.
@@ -512,9 +518,13 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             saved.set(path, await this.app.vault.read(file));
         }
         const target = resaveTarget(name, path => saved.get(path) ?? null, fresh);
+        // A numbered copy being saved again keeps its own classes, not the first sheet's.
+        const own = !target.created && target.path !== name ? this.exportFile(target.path) : null;
+        const ownFm = own ? this.app.metadataCache.getFileCache(own)?.frontmatter : undefined;
+        const freshFor = own ? build(mergeCssClasses(ownFm?.cssclasses ?? ownFm?.cssclass, this.settings.noteCssClass)) : fresh;
         const file = target.created
             ? await this.writeVaultFile(target.path, target.content)
-            : await this.writeVaultFile(target.path, target.content, current => mergeDeclarationNote(current, fresh) ?? current);
+            : await this.writeVaultFile(target.path, own ? (mergeDeclarationNote(saved.get(target.path) ?? '', freshFor) ?? target.content) : target.content, current => mergeDeclarationNote(current, freshFor) ?? current);
         if (target.path !== name) new Notice(tr(`${name.replace(/\.md$/, '')} has your own changes, so this sheet was saved in ${target.path.replace(/\.md$/, '')}.`, `${name.replace(/\.md$/, '')} 里有你改过的内容，这次存进 ${target.path.replace(/\.md$/, '')}。`));
         await this.app.workspace.getLeaf(true).openFile(file);
     }

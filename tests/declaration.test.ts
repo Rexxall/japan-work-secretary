@@ -397,3 +397,18 @@ test('the sheet loads the night shift that ends on the first day of its earliest
     const s = summarizeDeclaration(input([night, ...rest, shift('2026-12-07', 'ローソン新宿', 4)]));
     assert.equal(s.peak?.total, 30);
 });
+
+// 2026-12-11 patch rule: nothing the person corrected is overwritten
+test('a sheet whose hours property was corrected by hand is not overwritten, and a $$ in a property stays', () => {
+    assert.equal(mergeDeclarationNote(first.replace(/^other_hours: .*$/m, 'other_hours: 99'), second), null);
+    const withPrice = first.replace('---\n\n#', () => 'note: costs $$5\n---\n\n#');
+    const merged = mergeDeclarationNote(withPrice, second);
+    assert.ok(merged);
+    assert.match(merged, /^note: costs \$\$5$/m);
+});
+
+test('the sheet says how breaks were counted: confirmed ones taken off, unconfirmed days as scheduled', () => {
+    const note = buildDeclarationNote(input([shift('2026-12-08', '松屋高田馬場', 7)]));
+    assert.match(note, /休憩時間は、確認済みの日は差し引き、未確認の日はシフトどおりの時間で数えています。/);
+    assert.doesNotMatch(note, /休憩時間と有給休暇は含めていません/);
+});

@@ -1398,6 +1398,11 @@ export class DashboardView extends ItemView {
                     .onClick(async () => {
                         const shift = this.plugin.shiftData.shifts.find(sh => sh.id === s.id);
                         if (shift) {
+                            // A removed store's rate is gone: its saved pay is not worked out again from another store's.
+                            if (!knowsStore(this.plugin.settings, shift.storeName) && shift.calculatedWage > 0) {
+                                new Notice(tr(`${shift.storeName} is no longer in settings. Add it back under Stores and hourly rates first.`, `${shift.storeName} 已不在设置里，请先在“店铺和时薪”里加回这家店。`), 8000);
+                                return;
+                            }
                             shift.isPaidLeave = !shift.isPaidLeave;
                             const calculator = new WageCalculator(this.plugin.settings);
                             const res = calculator.calculateShiftWage(shift.date, shift.startTime, shift.endTime, shift.isPaidLeave, shift.breakMinutes, shift.storeName, shift.breakConfirmed);
@@ -1942,20 +1947,33 @@ class EditShiftModal extends Modal {
                 return;
             }
             const times = timesFromFields(startInput.value, endInput.value);
+            const pause = readBreak?.();
+            // A shift at a store no longer in settings keeps the pay it was saved with: its rate is gone, so it is
+            // never worked out again from another store's rate. Only its note-like fields can change here.
+            const keepsPay = !knowsStore(this.plugin.settings, storeSelect.value) && this.shift.calculatedWage > 0;
+            if (keepsPay) {
+                const same = times.start === this.shift.startTime && times.end === this.shift.endTime && dateInput.value === this.shift.date
+                    && (!pause || (pause.minutes === this.shift.breakMinutes && pause.confirmed === (this.shift.breakConfirmed ?? this.shift.breakMinutes !== undefined)));
+                if (!same) {
+                    new Notice(tr(`${storeSelect.value} is no longer in settings, so its pay cannot be worked out again. Add the store back under Stores and hourly rates to change this shift's date, times or break.`, `${storeSelect.value} 已不在设置里，没法重算工资。要改这个班的日期、时间或休息，请先在“店铺和时薪”里加回这家店。`), 10000);
+                    return;
+                }
+            }
             this.shift.date = dateInput.value;
             this.shift.startTime = times.start;
             this.shift.endTime = times.end;
             this.shift.storeName = storeSelect.value;
-            const pause = readBreak?.();
             if (pause) {
                 this.shift.breakMinutes = pause.minutes;
                 this.shift.breakConfirmed = pause.confirmed;
             }
 
-            const calculator = new WageCalculator(this.plugin.settings);
-            const res = calculator.calculateShiftWage(this.shift.date, this.shift.startTime, this.shift.endTime, this.shift.isPaidLeave, this.shift.breakMinutes, this.shift.storeName, this.shift.breakConfirmed);
-            this.shift.calculatedHours = res.totalHours;
-            this.shift.calculatedWage = res.wageAmount;
+            if (!keepsPay) {
+                const calculator = new WageCalculator(this.plugin.settings);
+                const res = calculator.calculateShiftWage(this.shift.date, this.shift.startTime, this.shift.endTime, this.shift.isPaidLeave, this.shift.breakMinutes, this.shift.storeName, this.shift.breakConfirmed);
+                this.shift.calculatedHours = res.totalHours;
+                this.shift.calculatedWage = res.wageAmount;
+            }
 
             await this.plugin.saveDataStore();
             new Notice(tr('Shift updated.', '班次已更新。'));
