@@ -1930,7 +1930,7 @@ class EditShiftModal extends Modal {
         storeSelect.onchange = updatePreview;
 
         const foot = contentEl.createDiv({ cls: 'ap-modal-foot' });
-        foot.createDiv({ cls: 'ap-foot-note', text: tr('Saving also updates the calendar event.', '保存时会同时更新日历事件。') });
+        if (this.plugin.calendarSyncOn()) foot.createDiv({ cls: 'ap-foot-note', text: tr('Saving also updates the calendar event.', '保存时会同时更新日历事件。') });
         const cancelBtn = foot.createEl('button', { text: tr('Cancel', '取消') });
         cancelBtn.onClickEvent(() => this.close());
         const saveBtn = foot.createEl('button', { text: tr('Save', '保存'), cls: 'mod-cta' });
