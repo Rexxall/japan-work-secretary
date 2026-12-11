@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 // @ts-expect-error: the test shim, aliased to 'obsidian', adds a way to answer requests.
 import { net } from 'obsidian';
-import { AIParser, parseShiftReply } from '../src/aiParser';
+import { AIParser, normalizeOvernight, parseShiftReply, shiftTimeProblem } from '../src/aiParser';
 import { initialKeep, isDuplicateShift } from '../src/reviewModal';
 import { WageCalculator } from '../src/wageCalculator';
 import { createAiClient } from '../src/ai/kit';
@@ -71,4 +72,21 @@ test('a roster name with quotes or a line break stays one quoted name in the pro
     net.handler = null;
     const content = (JSON.parse(body) as { messages: { content: string }[] }).messages[0].content;
     assert.match(content, /appears on it as: "佐藤 \\"サトちゃん\\"", "a\\nb" \(different spellings/);
+});
+
+test('two times both past midnight with the end first are not read as a 23-hour shift', () => {
+    const row = { date: '2026-12-10', startTime: '26:00', endTime: '25:00' };
+    const out = normalizeOvernight(row);
+    assert.equal(out, row, 'left as read');
+    assert.equal(shiftTimeProblem(out), 'unreadable', 'and flagged, so it starts unticked');
+});
+
+test('a 22:00–25:00 shift saved by 1.9.2 becomes 22:00–01:00 on load and is paid; reading it again finds it', () => {
+    const old = { id: 'x', date: '2026-11-20', startTime: '22:00', endTime: '25:00', storeName: 'S', calculatedHours: NaN, calculatedWage: 0 };
+    const now = normalizeOvernight(old);
+    assert.deepEqual([now.date, now.startTime, now.endTime], ['2026-11-20', '22:00', '01:00']);
+    assert.equal(isDuplicateShift([now as never], { date: '2026-11-20', startTime: '22:00', endTime: '01:00', storeName: 'S' } as never), true);
+    const main = readFileSync('src/main.ts', 'utf8');
+    assert.match(main, /Object\.assign\(shift, normalizeOvernight\(shift\)\);/);
+    assert.match(main, /const isDuplicate = isDuplicateShift\(this\.shiftData\.shifts, newShift\);/);
 });

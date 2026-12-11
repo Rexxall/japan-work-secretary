@@ -284,3 +284,18 @@ export function calendarSyncFromSaved(saved: { syncToCalendar?: unknown } | null
     if (!saved) return false;
     return typeof saved.syncToCalendar === 'boolean' ? saved.syncToCalendar : true;
 }
+
+/** A saved time as a time field can show it: 24:00 is 00:00 and 25:30 is 01:30 (the next morning, as the wage calculator reads an end before the start). */
+export function timeForField(time: string | undefined): string | undefined {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(time ?? '');
+    if (!m) return time;
+    const h = Number(m[1]);
+    return h >= 24 ? `${String(h - 24).padStart(2, '0')}:${m[2]}` : time;
+}
+
+/** What a shift form must have before it is saved: a real date and both times. Null when it is complete. */
+export function shiftFormProblem(date: string, start: string, end: string): 'date' | 'time' | null {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(`${date}T00:00:00`).getTime())) return 'date';
+    if (!/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end)) return 'time';
+    return null;
+}

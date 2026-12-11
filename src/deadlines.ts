@@ -91,10 +91,18 @@ export function groupByBucket<T>(items: { item: T; due: Due }[], now: Date): Map
  */
 export function pickDateProperty<E>(visible: string[], noteKeys: (entry: E) => string[], entries: E[], isDate: (entry: E, prop: string) => boolean): string | null {
 	if (!entries.length) return null;
-	const candidates = visible.filter(prop => !prop.startsWith('file.'));
-	for (const entry of entries) for (const key of noteKeys(entry)) if (!candidates.includes(`note.${key}`)) candidates.push(`note.${key}`);
-	for (const prop of candidates) {
-		if (entries.filter(entry => isDate(entry, prop)).length * 2 >= entries.length) return prop;
-	}
-	return null;
+	const dated = (prop: string) => entries.filter(entry => isDate(entry, prop)).length * 2 >= entries.length;
+	// The view's own columns first, as before.
+	const shown = visible.filter(prop => !prop.startsWith('file.'));
+	for (const prop of shown) if (dated(prop)) return prop;
+	// Then the notes' own properties, only when it is clear which one is the deadline: the only date there, or the
+	// one named like a deadline. Otherwise the view asks, as 1.9.2 did.
+	const hidden: string[] = [];
+	for (const entry of entries) for (const key of noteKeys(entry)) if (!shown.includes(`note.${key}`) && !hidden.includes(`note.${key}`)) hidden.push(`note.${key}`);
+	const found = hidden.filter(dated);
+	if (found.length === 1) return found[0];
+	return found.find(prop => DEADLINE_NAME.test(prop.slice(5))) ?? null;
 }
+
+/** Property names that say "deadline". */
+const DEADLINE_NAME = /due|deadline|截止|期限|締切|締め切り|〆切|しめきり/i;

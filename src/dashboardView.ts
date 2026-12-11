@@ -6,7 +6,7 @@ import { HoursTracker, parseVacationPeriods } from './hoursTracker';
 import { WageCalculator, WageResult } from './wageCalculator';
 import { HolidayUtility } from './holidayUtility';
 import { ShiftPattern, formatHM, formatHMWords, recentPatterns, shortTime, splitEarned } from './overview';
-import { ExchangeRateSnapshot, Shift, ShiftTemplatePattern, getStoreColorClass, getStoreShortName, getStoreWageBand, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId } from './data';
+import { ExchangeRateSnapshot, Shift, ShiftTemplatePattern, getStoreColorClass, getStoreShortName, getStoreWageBand, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId, shiftFormProblem, timeForField } from './data';
 import { PolicyExplanationModal } from './policyModal';
 import { appendMixedWeekNote, breakUnconfirmedText } from './ruleNotes';
 import { expandShiftsInRange } from './shiftRange';
@@ -637,12 +637,24 @@ export class DashboardView extends ItemView {
         figure.createSpan({ cls: 'jws-tc-of', text: '/ 28 h' });
         const isToday = selected === moment().format('YYYY-MM-DD');
         const day = isToday ? tr('Today', '今天') : this.selectedDate.format('M/D');
-        const left = over ? result.totalHoursLast7Days - 28 : result.remainingHours;
-        main.createDiv({
+        // A long-vacation day follows the 8-hour day, not the 28-hour week: the answer is what that day can still take.
+        const vacationDay = tracker.isVacationDay(selected);
+        const dayHours = shiftsForCheck.filter(s => s.date === selected && !s.isPaidLeave).reduce((sum, s) => sum + (s.calculatedHours || 0), 0);
+        const dayOver = vacationDay && dayHours > 8;
+        const left = vacationDay ? Math.abs(8 - dayHours) : over ? result.totalHoursLast7Days - 28 : result.remainingHours;
+        if (vacationDay) {
+            main.createDiv({ cls: 'jws-tc-stamp', text: dayOver ? tr(`Over ${formatHM(left)}`, `超 ${formatHM(left)}`) : tr(`${formatHM(left)} left`, `还剩 ${formatHM(left)}`) });
+            card.createDiv({
+                cls: 'jws-tc-answer',
+                text: dayOver
+                    ? tr(`${day}: ${formatHMWords(left, false)} over 8 h (long vacation).`, `${day}：超出 8 小时 ${formatHMWords(left, true)}（长假）。`)
+                    : tr(`${day} can still take ${formatHMWords(left, false)} (8 h a day in the long vacation).`, `${day}还能接 ${formatHMWords(left, true)}（长假每天 8 小时）。`)
+            });
+        } else main.createDiv({
             cls: 'jws-tc-stamp',
             text: over ? tr(`Over ${formatHM(left)}`, `超 ${formatHM(left)}`) : tr(`${formatHM(left)} left`, `还剩 ${formatHM(left)}`)
         });
-        card.createDiv({
+        if (!vacationDay) card.createDiv({
             cls: 'jws-tc-answer',
             text: over
                 ? tr(`${day}: ${formatHMWords(left, false)} over 28 h in these 7 days.`, `${day}：这 7 天超出 ${formatHMWords(left, true)}。`)
@@ -1881,8 +1893,8 @@ class EditShiftModal extends Modal {
         const form = contentEl.createDiv({ cls: 'jws-form' });
         const dateInput = field(form, tr('Date', '日期')).createEl('input', { attr: { type: 'date', value: this.shift.date } });
         const timeRow = form.createDiv({ cls: 'jws-form-row' });
-        const startInput = field(timeRow, tr('Start', '开始')).createEl('input', { attr: { type: 'time', value: this.shift.startTime } });
-        const endInput = field(timeRow, tr('End', '结束')).createEl('input', { attr: { type: 'time', value: this.shift.endTime } });
+        const startInput = field(timeRow, tr('Start', '开始')).createEl('input', { attr: { type: 'time', value: timeForField(this.shift.startTime) ?? '' } });
+        const endInput = field(timeRow, tr('End', '结束')).createEl('input', { attr: { type: 'time', value: timeForField(this.shift.endTime) ?? '' } });
         const storeSelect = field(form, tr('Store', '店铺')).createEl('select', { cls: 'dropdown' });
         const storeNames = normalizeStoreConfigs(this.plugin.settings.storeConfigs).map(store => store.name);
         // A store that is no longer in settings (or the sample store) stays selected instead of falling back to the first one.
@@ -1912,6 +1924,11 @@ class EditShiftModal extends Modal {
         const saveBtn = foot.createEl('button', { text: tr('Save', '保存'), cls: 'mod-cta' });
         saveBtn.onClickEvent(async () => {
             if (!this.plugin.ensureScheduleMutationAllowed()) return;
+            const missing = shiftFormProblem(dateInput.value, startInput.value, endInput.value);
+            if (missing) {
+                new Notice(missing === 'date' ? tr('Pick a date first.', '先选日期。') : tr('Fill in the start and end time.', '填上开始和结束时间。'));
+                return;
+            }
             this.shift.date = dateInput.value;
             this.shift.startTime = startInput.value;
             this.shift.endTime = endInput.value;
@@ -1996,8 +2013,8 @@ class QuickAddShiftModal extends Modal {
         const form = contentEl.createDiv({ cls: 'jws-form' });
         const dateInput = field(form, tr('Date', '日期')).createEl('input', { attr: { type: 'date', value: this.date } });
         const timeRow = form.createDiv({ cls: 'jws-form-row' });
-        const startInput = field(timeRow, tr('Start', '开始')).createEl('input', { attr: { type: 'time', value: usual?.startTime ?? '17:00' } });
-        const endInput = field(timeRow, tr('End', '结束')).createEl('input', { attr: { type: 'time', value: usual?.endTime ?? '22:00' } });
+        const startInput = field(timeRow, tr('Start', '开始')).createEl('input', { attr: { type: 'time', value: timeForField(usual?.startTime) ?? '17:00' } });
+        const endInput = field(timeRow, tr('End', '结束')).createEl('input', { attr: { type: 'time', value: timeForField(usual?.endTime) ?? '22:00' } });
         const storeSelect = field(form, tr('Store', '店铺')).createEl('select', { cls: 'dropdown' });
         normalizeStoreConfigs(this.plugin.settings.storeConfigs).forEach(store => {
             const opt = storeSelect.createEl('option', { text: store.name });
@@ -2009,7 +2026,7 @@ class QuickAddShiftModal extends Modal {
         const chipButtons: HTMLButtonElement[] = [];
         const paintChips = () => chipButtons.forEach((button, i) => {
             const p = patterns[i];
-            const on = startInput.value === p.startTime && endInput.value === p.endTime && storeSelect.value === findStoreName(this.plugin, p.storeName) && readBreak().minutes === p.breakMinutes;
+            const on = startInput.value === timeForField(p.startTime) && endInput.value === timeForField(p.endTime) && storeSelect.value === findStoreName(this.plugin, p.storeName) && readBreak().minutes === p.breakMinutes;
             button.toggleClass('is-active', on);
             button.setAttr('aria-pressed', String(on));
         });
@@ -2020,8 +2037,8 @@ class QuickAddShiftModal extends Modal {
             button.createSpan({ cls: 'jws-quick-store', text: getStoreShortName(this.plugin.settings, p.storeName) });
             button.createSpan({ cls: 'jws-quick-time ap-num', text: `${shortTime(p.startTime)}–${shortTime(p.endTime)}` });
             button.onClickEvent(() => {
-                startInput.value = p.startTime;
-                endInput.value = p.endTime;
+                startInput.value = timeForField(p.startTime) ?? '';
+                endInput.value = timeForField(p.endTime) ?? '';
                 storeSelect.value = findStoreName(this.plugin, p.storeName);
                 readBreak.setMinutes(p.breakMinutes);
                 updatePreview();
@@ -2099,6 +2116,13 @@ class QuickAddShiftModal extends Modal {
             if (!this.plugin.ensureScheduleMutationAllowed()) return;
             const start = startInput.value;
             const end = endInput.value;
+            // An emptied date or time is not saved as the last one shown.
+            const missing = shiftFormProblem(dateInput.value, start, end);
+            if (missing) {
+                new Notice(missing === 'date' ? tr('Pick a date first.', '先选日期。') : tr('Fill in the start and end time.', '填上开始和结束时间。'));
+                return;
+            }
+            this.date = dateInput.value;
 
             const hasOverlap = this.plugin.shiftData.shifts.some((s: Shift) => {
                 if (s.date !== this.date) return false;

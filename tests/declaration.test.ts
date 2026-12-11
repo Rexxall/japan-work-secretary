@@ -195,7 +195,7 @@ test('week runs Monday to Sunday, month is the calendar month', () => {
 });
 
 test('file name keeps the store name but drops characters a file system or link cannot hold', () => {
-    assert.equal(declarationFileName('A/B: 店 #1', '2026-12-01', '2026-12-31'), '勤務時間の申告 A-B- 店 -1 2026-12-01 to 2026-12-31.md');
+    assert.match(declarationFileName('A/B: 店 #1', '2026-12-01', '2026-12-31'), /^勤務時間の申告 A-B- 店 -1 [0-9a-z]{1,4} 2026-12-01 to 2026-12-31\.md$/);
 });
 
 // Existing users: the dashboard's shift list comes from the shared function and must not change.
@@ -341,4 +341,20 @@ test('the printed table can never be wider than the page', () => {
     const print = css.slice(css.indexOf('@media print', css.indexOf('/* Hours at other workplaces')));
     assert.match(print, /\.print \.jws-hours-sheet table \{ width: 100%; table-layout: fixed; \}/);
     assert.match(print, /table th \{[^}]*white-space: normal; overflow-wrap: anywhere;/);
+});
+
+test('two stores whose names differ only in characters a file name cannot hold get two files', () => {
+    assert.notEqual(declarationFileName('A/B', '2026-12-07', '2026-12-13'), declarationFileName('A-B', '2026-12-07', '2026-12-13'));
+    assert.equal(declarationFileName('A-B', '2026-12-07', '2026-12-13'), '勤務時間の申告 A-B 2026-12-07 to 2026-12-13.md', 'a name that needs no change keeps its file name');
+});
+
+test('an emptied period is not saved as the last one picked', () => {
+    const modal = readFileSync('src/declarationModal.ts', 'utf8');
+    assert.doesNotMatch(modal, /value \|\| date;/);
+});
+
+test('hours stored rounded to two places add up to whole minutes: six times 4 h 40 min is exactly 28', () => {
+    const six = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12'].map(d => shift(d, '松屋高田馬場', 4.67));
+    const sum = summarizeDeclaration(input(six));
+    assert.equal(sum.peak?.total, 28);
 });

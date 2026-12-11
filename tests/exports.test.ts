@@ -90,3 +90,13 @@ test('a store is known by its name or an alias', () => {
     assert.ok(knowsStore(settings as never, 'ひなた'));
     assert.ok(!knowsStore(settings as never, 'かえで書店'));
 });
+
+test('saving a pay note again keeps your own table, in an old note or one saved with Windows line endings', () => {
+    const fresh = '# Pay 2026-12-01 to 2026-12-31\n\n## By store\n\n| Store | Hours |\n| --- | ---: |\n| A | 10 |\n\n## Notes\n';
+    const old = '# Pay 2026-12-01 to 2026-12-31\n\n## By store\n\n| Store | Hours |\n| --- | ---: |\n| A | 9 |\n\n## Shifts\n\n| Date | Store |\n| --- | --- |\n| 2026-12-01 | A |\n\n| My check | Yen |\n| --- | ---: |\n| payslip | 12000 |\n';
+    const merged = mergePayNote(old, fresh);
+    assert.match(merged, /\| payslip \| 12000 \|/);
+    assert.doesNotMatch(merged, /\| A \| 9 \|/, 'the old generated table goes');
+    const crlf = (fresh + 'my note\n| mine | 1 |\n').replace(/\n/g, '\r\n');
+    assert.match(mergePayNote(crlf, fresh), /\| mine \| 1 \|/);
+});

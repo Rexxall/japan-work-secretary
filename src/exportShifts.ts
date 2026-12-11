@@ -69,7 +69,7 @@ export function buildPayNote(shifts: Shift[], start: string, end: string, totalW
 /** Everything under this heading is the user's own and survives saving the note again. */
 export const PAY_NOTE_NOTES_HEADING = '## Notes';
 
-const GENERATED_LINE = /^(# Pay \d{4}-\d{2}-\d{2} to |## By store$|## Shifts$|\||- \*\*Hours:\*\*|- \*\*Estimated pay:\*\*|- An estimate from your wage settings|No shifts in this period\.$)/;
+const GENERATED_LINE = /^(# Pay \d{4}-\d{2}-\d{2} to |## By store$|## Shifts$|- \*\*Hours:\*\*|- \*\*Estimated pay:\*\*|- An estimate from your wage settings|No shifts in this period\.$)/;
 
 /**
  * The fresh pay note with the user's writing from the previous version kept under "Notes".
@@ -77,13 +77,29 @@ const GENERATED_LINE = /^(# Pay \d{4}-\d{2}-\d{2} to |## By store$|## Shifts$|\|
  */
 export function mergePayNote(previous: string | null | undefined, fresh: string): string {
     if (!previous) return fresh;
-    const body = previous.replace(/^---\n[\s\S]*?\n---\n?/, '');
-    const marker = body.split('\n').indexOf(PAY_NOTE_NOTES_HEADING);
-    const kept = marker >= 0
-        ? body.split('\n').slice(marker + 1).join('\n').trim()
-        : body.split('\n').filter(line => line.trim() !== '' && !GENERATED_LINE.test(line.trim())).join('\n').trim();
+    const body = previous.replace(/\r\n?/g, '\n').replace(/^---\n[\s\S]*?\n---\n?/, '');
+    const lines = body.split('\n');
+    const marker = lines.indexOf(PAY_NOTE_NOTES_HEADING);
+    const kept = marker >= 0 ? lines.slice(marker + 1).join('\n').trim() : ownLines(lines).join('\n').trim();
     if (!kept) return fresh;
     return `${fresh.replace(/\n+$/, '')}\n${kept}\n`;
+}
+
+/** In a note saved before the Notes heading: the plugin's lines go, and so do only the tables right under its own headings. */
+function ownLines(lines: string[]): string[] {
+    const out: string[] = [];
+    let generated: 'none' | 'heading' | 'table' = 'none';
+    for (const line of lines) {
+        const t = line.trim();
+        if (/^## (By store|Shifts)$/.test(t)) { generated = 'heading'; continue; }
+        if (generated !== 'none' && t.startsWith('|')) { generated = 'table'; continue; }
+        if (generated === 'table' && t === '') { generated = 'none'; continue; }
+        if (t === '') { if (generated === 'none' && out.length && out[out.length - 1] !== '') out.push(''); continue; }
+        generated = 'none';
+        if (GENERATED_LINE.test(t)) continue;
+        out.push(line);
+    }
+    return out;
 }
 
 function icsEscape(value: string): string {

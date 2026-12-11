@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_INCOME_ALERTS, countOutdatedAlerts, migrateIncomeAlerts, replaceOutdatedAlerts } from '../src/incomeAlerts';
-import { calendarSyncFromSaved, getStoreWageBand, normalizeStoreConfigs } from '../src/data';
+import { calendarSyncFromSaved, getStoreWageBand, normalizeStoreConfigs, shiftFormProblem, timeForField } from '../src/data';
 import { readFileSync } from 'node:fs';
 
 test('1.1.x on/off switches become the three income alerts, keeping which were on', () => {
@@ -94,4 +94,20 @@ test('every automatic Calendar write goes through the switch', () => {
     const addShifts = main.slice(main.indexOf('const newlyAddedShifts'), main.indexOf('async parseShiftSelection'));
     assert.match(addShifts, /if \(!this\.calendarSyncOn\(\)\) return;/);
     assert.match(main, /calendarSyncOn\(\): boolean \{\s*return Platform\.isMacOS && this\.settings\.syncToCalendar === true;/);
+});
+
+test('times a time field cannot show are shown as the next-morning time; a form without a date or time is not saved', () => {
+    assert.equal(timeForField('24:00'), '00:00');
+    assert.equal(timeForField('25:30'), '01:30');
+    assert.equal(timeForField('09:15'), '09:15');
+    assert.equal(shiftFormProblem('', '17:00', '22:00'), 'date');
+    assert.equal(shiftFormProblem('2026-12-15', '22:00', ''), 'time');
+    assert.equal(shiftFormProblem('2026-12-15', '22:00', '00:00'), null);
+    const dashboard = readFileSync('src/dashboardView.ts', 'utf8');
+    assert.equal((dashboard.match(/const missing = shiftFormProblem\(/g) ?? []).length, 2, 'both the add and the edit dialog check');
+});
+
+test('on a long-vacation day the time card answers with the 8-hour day', () => {
+    const dashboard = readFileSync('src/dashboardView.ts', 'utf8');
+    assert.match(dashboard, /const left = vacationDay \? Math\.abs\(8 - dayHours\) :/);
 });

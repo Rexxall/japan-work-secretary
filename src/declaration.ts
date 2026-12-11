@@ -86,7 +86,8 @@ function counted(shift: Shift): boolean {
 /** Hours and windows behind the sheet. Exposed for tests. */
 export function summarizeDeclaration(input: DeclarationInput): DeclarationSummary & { days: string[]; otherByDay: Map<string, Map<string, number>>; hereByDay: Map<string, Shift[]>; labelOf: (storeName: string) => string } {
     const tracker = new HoursTracker(input.vacationPeriods);
-    const shifts = input.shifts.filter(counted);
+    // Hours are stored to two places (4 h 40 min as 4.67); back to whole minutes so six of them make 28, not 28.02.
+    const shifts = input.shifts.filter(counted).map(shift => ({ ...shift, calculatedHours: Math.round((shift.calculatedHours || 0) * 60) / 60 }));
     const inPeriod = (date: string) => date >= input.start && date <= input.end;
     const isHere = (shift: Shift) => input.displayName(shift.storeName) === input.employer.name;
 
@@ -336,7 +337,12 @@ export function numberedFileName(name: string, n: number): string {
 /** Characters that cannot appear in a file name on some systems. */
 export function declarationFileName(employer: string, start: string, end: string): string {
     const safe = employer.replace(/[\\/:*?"<>|#^[\]]/g, '-').trim() || 'employer';
-    return `勤務時間の申告 ${safe} ${start} to ${end}.md`;
+    // When the name had to change ("A/B" and "A-B" would both be "A-B"), a short fingerprint of the real name keeps
+    // two stores from writing into one sheet.
+    if (safe === employer.trim()) return `勤務時間の申告 ${safe} ${start} to ${end}.md`;
+    let hash = 2166136261;
+    for (const ch of employer) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
+    return `勤務時間の申告 ${safe} ${hash.toString(36).slice(0, 4)} ${start} to ${end}.md`;
 }
 
 export type DeclarationPeriod = 'week' | 'month';

@@ -56,6 +56,9 @@ export function normalizeOvernight<T extends { date: string; startTime: string; 
     if (sm > 59 || em > 59 || sh > LATEST_ROSTER_HOUR || eh > LATEST_ROSTER_HOUR) return draft;
     const s = sh * 60 + sm;
     const raw = eh * 60 + em;
+    // Both written past midnight (26:00–25:00): already on the next day, so an end before the start is a slip, not
+    // another day later.
+    if (sh >= 24 && eh >= 24 && raw <= s) return draft;
     const e = raw > s ? raw : raw + 1440;
     if (e - s <= 0 || e - s >= 1440) return draft;
     const hhmm = (minutes: number) => `${String(Math.floor((minutes % 1440) / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;

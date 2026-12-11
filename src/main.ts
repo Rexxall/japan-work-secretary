@@ -6,8 +6,8 @@ import { DEADLINE_VIEW_ID, deadlineViewRegistration } from './deadlineView';
 import { JapanWorkSecretarySettingTab, DEFAULT_SETTINGS, JapanWorkSecretarySettings, migrateIncomeAlerts } from './settings';
 import { JapanWorkSecretaryData, DEFAULT_DATA, RecurringShift, Shift, calendarSyncFromSaved, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId } from './data';
 import { DashboardView, DASHBOARD_VIEW_TYPE } from './dashboardView';
-import { AIParser, ParsedShiftDraft, draftToShift, splitRosterNames } from './aiParser';
-import { ShiftReviewModal, noShiftsMessage } from './reviewModal';
+import { AIParser, ParsedShiftDraft, draftToShift, normalizeOvernight, splitRosterNames } from './aiParser';
+import { ShiftReviewModal, isDuplicateShift, noShiftsMessage } from './reviewModal';
 import { buildPayNote, buildShiftsIcs, mergePayNote } from './exportShifts';
 import { mergeCssClasses } from './noteClass';
 import { buildDeclarationNote, declarationFileName, mergeDeclarationNote, numberedFileName, resaveTarget, storeNameResolver } from './declaration';
@@ -186,6 +186,9 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         // including shifts saved by older versions.
         const calculator = new WageCalculator(this.settings);
         for (const shift of this.shiftData.shifts) {
+            // 1.9.2 saved roster times past midnight as they were written (22:00–25:00), which no calculation reads;
+            // they become the times it does (22:00–01:00), the same as a roster read now.
+            Object.assign(shift, normalizeOvernight(shift));
             // Shifts saved before breaks had a status came from a form that asked for the break taken, so an entered break is a confirmed one.
             shift.breakConfirmed ??= shift.breakMinutes !== undefined;
             // A store removed from settings keeps the pay it was saved with instead of taking the first store's rates.
@@ -320,12 +323,8 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
 
         const newlyAddedShifts: Shift[] = [];
         for (const newShift of processedShifts) {
-            const isDuplicate = this.shiftData.shifts.some(s => 
-                s.date === newShift.date && 
-                s.startTime === newShift.startTime && 
-                s.endTime === newShift.endTime &&
-                s.storeName === newShift.storeName
-            );
+            // The same check as the review: 24:00 and 00:00, 25:00 and 01:00 are the same moment.
+            const isDuplicate = isDuplicateShift(this.shiftData.shifts, newShift);
 
             if (!isDuplicate) {
                 this.shiftData.shifts.push(newShift);

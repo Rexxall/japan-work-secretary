@@ -55,3 +55,12 @@ test('the deadline property is found in the notes even when the base shows only 
     assert.equal(pickDateProperty(['file.name', 'note.start'], keys, withShown, isDate), 'note.start');
     assert.equal(pickDateProperty(['file.name'], keys, [{ title: 'x' }], isDate), null);
 });
+
+test('among the notes\' own dates, a deadline-named one wins; with several and none named so, the view asks', () => {
+    const keys = (n: Record<string, unknown>) => Object.keys(n);
+    const isDate = (n: Record<string, unknown>, prop: string) => !!parseDue(n[prop.replace(/^note\./, '')] ?? null);
+    const notes = [{ created: '2026-12-01', due: '2026-12-20' }, { created: '2026-12-02', due: '2026-12-21' }];
+    assert.equal(pickDateProperty(['file.name'], keys, notes, isDate), 'note.due');
+    assert.equal(pickDateProperty(['file.name'], keys, [{ created: '2026-12-01', started: '2026-12-03' }], isDate), null);
+    assert.equal(pickDateProperty(['file.name'], keys, [{ 締切: '2026-12-20', created: '2026-12-01' }], isDate), 'note.締切');
+});

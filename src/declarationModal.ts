@@ -47,7 +47,8 @@ export class DeclarationModal extends Modal {
         dateInput = dateSetting.controlEl.createEl('input', { cls: 'jws-declaration-date' });
         dateInput.onchange = () => {
             const value = dateInput?.value ?? '';
-            date = /^\d{4}-\d{2}$/.test(value) ? `${value}-01` : value || date;
+            // An emptied field stays empty: saving then asks for a date instead of using the last one.
+            date = /^\d{4}-\d{2}$/.test(value) ? `${value}-01` : value;
         };
         syncDateInput();
         new Setting(contentEl)
