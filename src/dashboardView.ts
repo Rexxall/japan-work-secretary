@@ -3,10 +3,11 @@ import { moment, Moment } from './time';
 import { isZh, tr } from './i18n';
 import JapanWorkSecretaryPlugin, { errorMessage } from './main';
 import { HoursTracker, parseVacationPeriods } from './hoursTracker';
+import { splitByDay } from './declaration';
 import { WageCalculator, WageResult } from './wageCalculator';
 import { HolidayUtility } from './holidayUtility';
 import { ShiftPattern, formatHM, formatHMWords, recentPatterns, shortTime, splitEarned } from './overview';
-import { ExchangeRateSnapshot, Shift, ShiftTemplatePattern, getStoreColorClass, getStoreShortName, getStoreWageBand, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId, savedTime, shiftFormProblem, timeForField } from './data';
+import { ExchangeRateSnapshot, Shift, ShiftTemplatePattern, getStoreColorClass, getStoreShortName, getStoreWageBand, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId, shiftFormProblem, shiftForFields, timeForField, timesFromFields } from './data';
 import { PolicyExplanationModal } from './policyModal';
 import { appendMixedWeekNote, breakUnconfirmedText } from './ruleNotes';
 import { expandShiftsInRange } from './shiftRange';
@@ -639,10 +640,12 @@ export class DashboardView extends ItemView {
         const day = isToday ? tr('Today', '今天') : this.selectedDate.format('M/D');
         // A long-vacation day follows the 8-hour day, not the 28-hour week: the answer is what that day can still take.
         const vacationDay = tracker.isVacationDay(selected);
-        const dayHours = shiftsForCheck.filter(s => s.date === selected && !s.isPaidLeave).reduce((sum, s) => sum + (s.calculatedHours || 0), 0);
+        // Night shifts count on the day each part was worked, as on the hours sheet.
+        const dayHours = shiftsForCheck.flatMap(splitByDay).filter(s => s.date === selected && !s.isPaidLeave).reduce((sum, s) => sum + (s.calculatedHours || 0), 0);
         const dayOver = vacationDay && dayHours > 8;
         // A week that is not all vacation still has its 28 hours: the day can take the smaller of the two.
-        const dayLimited = vacationDay && (dayHours > 8 || (!over && 8 - dayHours <= result.remainingHours));
+        // Over 28 h is the bigger problem and is what the card shows then.
+        const dayLimited = vacationDay && !over && (dayHours > 8 || 8 - dayHours <= result.remainingHours);
         const left = dayLimited ? Math.abs(8 - dayHours) : over ? result.totalHoursLast7Days - 28 : result.remainingHours;
         if (dayLimited) {
             main.createDiv({ cls: 'jws-tc-stamp', text: dayOver ? tr(`Over ${formatHM(left)}`, `超 ${formatHM(left)}`) : tr(`${formatHM(left)} left`, `还剩 ${formatHM(left)}`) });
@@ -1023,9 +1026,13 @@ export class DashboardView extends ItemView {
         const btn = form.createEl('button', { cls: 'mod-cta', text: tr('Add to records', '加入记录') });
         btn.onClickEvent(async () => {
             if (!this.plugin.ensureScheduleMutationAllowed()) return;
+            const missing = shiftFormProblem(dateInput.value, startInput.value, endInput.value);
+            if (missing) {
+                new Notice(missing === 'date' ? tr('Pick a date first.', '先选日期。') : tr('Fill in the start and end time.', '填上开始和结束时间。'));
+                return;
+            }
             const date = dateInput.value;
-            const start = startInput.value;
-            const end = endInput.value;
+            const { start, end } = timesFromFields(startInput.value, endInput.value);
             const store = storeSelect.value;
             const pause = readBreak();
 
@@ -1893,11 +1900,12 @@ class EditShiftModal extends Modal {
         prepareModal(this, this.plugin, tr('Edit shift', '编辑班次'));
 
         const form = contentEl.createDiv({ cls: 'jws-form' });
-        const dateInput = field(form, tr('Date', '日期')).createEl('input', { attr: { type: 'date', value: this.shift.date } });
+        // What the form shows is what is saved: a 24:00 start shows as 00:00 on the next date.
+        const shown = shiftForFields(this.shift.date, this.shift.startTime, this.shift.endTime);
+        const dateInput = field(form, tr('Date', '日期')).createEl('input', { attr: { type: 'date', value: shown.date } });
         const timeRow = form.createDiv({ cls: 'jws-form-row' });
-        const original = { start: this.shift.startTime, end: this.shift.endTime };
-        const startInput = field(timeRow, tr('Start', '开始')).createEl('input', { attr: { type: 'time', value: timeForField(this.shift.startTime) ?? '' } });
-        const endInput = field(timeRow, tr('End', '结束')).createEl('input', { attr: { type: 'time', value: timeForField(this.shift.endTime) ?? '' } });
+        const startInput = field(timeRow, tr('Start', '开始')).createEl('input', { attr: { type: 'time', value: shown.start } });
+        const endInput = field(timeRow, tr('End', '结束')).createEl('input', { attr: { type: 'time', value: shown.end } });
         const storeSelect = field(form, tr('Store', '店铺')).createEl('select', { cls: 'dropdown' });
         const storeNames = normalizeStoreConfigs(this.plugin.settings.storeConfigs).map(store => store.name);
         // A store that is no longer in settings (or the sample store) stays selected instead of falling back to the first one.
@@ -1913,7 +1921,8 @@ class EditShiftModal extends Modal {
         const updatePreview = () => {
             const calculator = new WageCalculator(this.plugin.settings);
             const pause = readBreak?.();
-            const res = calculator.calculateShiftWage(dateInput.value, savedTime(startInput.value, original.start), savedTime(endInput.value, original.end), this.shift.isPaidLeave, pause?.minutes, storeSelect.value, pause?.confirmed);
+            const times = timesFromFields(startInput.value, endInput.value);
+            const res = calculator.calculateShiftWage(dateInput.value, times.start, times.end, this.shift.isPaidLeave, pause?.minutes, storeSelect.value, pause?.confirmed);
             renderWagePreview(preview, res);
         };
         updatePreview();
@@ -1932,9 +1941,10 @@ class EditShiftModal extends Modal {
                 new Notice(missing === 'date' ? tr('Pick a date first.', '先选日期。') : tr('Fill in the start and end time.', '填上开始和结束时间。'));
                 return;
             }
+            const times = timesFromFields(startInput.value, endInput.value);
             this.shift.date = dateInput.value;
-            this.shift.startTime = savedTime(startInput.value, original.start);
-            this.shift.endTime = savedTime(endInput.value, original.end);
+            this.shift.startTime = times.start;
+            this.shift.endTime = times.end;
             this.shift.storeName = storeSelect.value;
             const pause = readBreak?.();
             if (pause) {
@@ -2014,12 +2024,15 @@ class QuickAddShiftModal extends Modal {
         const chips = patterns.length > 0 ? contentEl.createDiv({ cls: 'jws-quick-chips', attr: { role: 'group', 'aria-label': tr('Usual shifts', '常用班次') } }) : null;
 
         const form = contentEl.createDiv({ cls: 'jws-form' });
-        const dateInput = field(form, tr('Date', '日期')).createEl('input', { attr: { type: 'date', value: this.date } });
+        // The day picked; a usual shift starting at 24:00 fills in the next date's 00:00, so the form shows what is saved.
+        const picked = this.date;
+        const first = usual ? shiftForFields(picked, usual.startTime, usual.endTime) : { date: picked, start: '17:00', end: '22:00' };
+        this.date = first.date;
+        const dateInput = field(form, tr('Date', '日期')).createEl('input', { attr: { type: 'date', value: first.date } });
         const timeRow = form.createDiv({ cls: 'jws-form-row' });
-        // The times a chip or the usual shift put in, as saved (24:00 shows as 00:00 in the field).
-        let prefill = { start: usual?.startTime, end: usual?.endTime };
-        const startInput = field(timeRow, tr('Start', '开始')).createEl('input', { attr: { type: 'time', value: timeForField(usual?.startTime) ?? '17:00' } });
-        const endInput = field(timeRow, tr('End', '结束')).createEl('input', { attr: { type: 'time', value: timeForField(usual?.endTime) ?? '22:00' } });
+        const startInput = field(timeRow, tr('Start', '开始')).createEl('input', { attr: { type: 'time', value: first.start } });
+        const endInput = field(timeRow, tr('End', '结束')).createEl('input', { attr: { type: 'time', value: first.end } });
+        let chosen = picked;
         const storeSelect = field(form, tr('Store', '店铺')).createEl('select', { cls: 'dropdown' });
         normalizeStoreConfigs(this.plugin.settings.storeConfigs).forEach(store => {
             const opt = storeSelect.createEl('option', { text: store.name });
@@ -2042,9 +2055,10 @@ class QuickAddShiftModal extends Modal {
             button.createSpan({ cls: 'jws-quick-store', text: getStoreShortName(this.plugin.settings, p.storeName) });
             button.createSpan({ cls: 'jws-quick-time ap-num', text: `${shortTime(p.startTime)}–${shortTime(p.endTime)}` });
             button.onClickEvent(() => {
-                prefill = { start: p.startTime, end: p.endTime };
-                startInput.value = timeForField(p.startTime) ?? '';
-                endInput.value = timeForField(p.endTime) ?? '';
+                const f = shiftForFields(chosen, p.startTime, p.endTime);
+                startInput.value = f.start;
+                endInput.value = f.end;
+                if (f.date !== dateInput.value) { dateInput.value = f.date; this.date = f.date; paintKicker(); }
                 storeSelect.value = findStoreName(this.plugin, p.storeName);
                 readBreak.setMinutes(p.breakMinutes);
                 updatePreview();
@@ -2055,6 +2069,7 @@ class QuickAddShiftModal extends Modal {
         dateInput.addEventListener('change', () => {
             if (!moment(dateInput.value, 'YYYY-MM-DD', true).isValid()) return;
             this.date = dateInput.value;
+            chosen = dateInput.value;
             paintKicker();
             updatePreview();
         });
@@ -2067,7 +2082,8 @@ class QuickAddShiftModal extends Modal {
         const updatePreview = () => {
             const calculator = new WageCalculator(this.plugin.settings);
             const pause = readBreak();
-            const res = calculator.calculateShiftWage(this.date, startInput.value, endInput.value, false, pause.minutes, storeSelect.value, pause.confirmed);
+            const times = timesFromFields(startInput.value, endInput.value);
+            const res = calculator.calculateShiftWage(this.date, times.start, times.end, false, pause.minutes, storeSelect.value, pause.confirmed);
             renderWagePreview(preview, res);
 
             if (!this.getShifts) {
@@ -2077,7 +2093,7 @@ class QuickAddShiftModal extends Modal {
             const anchor = moment(this.date, 'YYYY-MM-DD');
             const tracker = new HoursTracker(parseVacationPeriods(this.plugin.settings.vacationPeriods || []));
             const existing = this.getShifts(anchor.clone().subtract(6, 'days'), anchor.clone().add(6, 'days'));
-            const candidate = { id: 'candidate', date: this.date, startTime: startInput.value, endTime: endInput.value, storeName: storeSelect.value, calculatedHours: res.totalHours, calculatedWage: res.wageAmount } as Shift;
+            const candidate = { id: 'candidate', date: this.date, startTime: times.start, endTime: times.end, storeName: storeSelect.value, calculatedHours: res.totalHours, calculatedWage: res.wageAmount } as Shift;
             const result = tracker.checkPeak7DayWindow([...existing, candidate], this.date);
             const range = `${moment(result.peakWindowStart).format('M/D')}–${moment(result.peakWindowEnd).format('M/D')}`;
             check.empty();
@@ -2120,8 +2136,7 @@ class QuickAddShiftModal extends Modal {
 
         saveBtn.onClickEvent(async () => {
             if (!this.plugin.ensureScheduleMutationAllowed()) return;
-            const start = savedTime(startInput.value, prefill.start);
-            const end = savedTime(endInput.value, prefill.end);
+            const { start, end } = timesFromFields(startInput.value, endInput.value);
             // An emptied date or time is not saved as the last one shown.
             const missing = shiftFormProblem(dateInput.value, startInput.value, endInput.value);
             if (missing) {

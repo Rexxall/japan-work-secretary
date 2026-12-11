@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_INCOME_ALERTS, countOutdatedAlerts, migrateIncomeAlerts, replaceOutdatedAlerts } from '../src/incomeAlerts';
-import { calendarSyncFromSaved, getStoreWageBand, normalizeStoreConfigs, savedTime, shiftFormProblem, timeForField } from '../src/data';
+import { calendarSyncFromSaved, getStoreWageBand, normalizeStoreConfigs, shiftFormProblem, shiftForFields, timeForField, timesFromFields } from '../src/data';
 import { readFileSync } from 'node:fs';
 
 test('1.1.x on/off switches become the three income alerts, keeping which were on', () => {
@@ -104,17 +104,31 @@ test('times a time field cannot show are shown as the next-morning time; a form 
     assert.equal(shiftFormProblem('2026-12-15', '22:00', ''), 'time');
     assert.equal(shiftFormProblem('2026-12-15', '22:00', '00:00'), null);
     const dashboard = readFileSync('src/dashboardView.ts', 'utf8');
-    assert.equal((dashboard.match(/const missing = shiftFormProblem\(/g) ?? []).length, 2, 'both the add and the edit dialog check');
+    assert.equal((dashboard.match(/const missing = shiftFormProblem\(/g) ?? []).length, 3, 'the add and edit dialogs and the records page check');
 });
 
-test('on a long-vacation day the time card answers with the 8-hour day', () => {
+test('on a long-vacation day the time card answers with the 8-hour day, unless the week is over 28 h', () => {
     const dashboard = readFileSync('src/dashboardView.ts', 'utf8');
-    assert.match(dashboard, /const dayLimited = vacationDay && \(dayHours > 8 \|\| \(!over && 8 - dayHours <= result\.remainingHours\)\);/);
+    assert.match(dashboard, /const dayLimited = vacationDay && !over && \(dayHours > 8 \|\| 8 - dayHours <= result\.remainingHours\);/);
+    assert.match(dashboard, /shiftsForCheck\.flatMap\(splitByDay\)\.filter\(s => s\.date === selected/, 'night shifts count on the day each part was worked');
 });
 
-test('a 00:00–24:00 or 24:00–08:00 shift saved without touching its times stays as it was', () => {
-    assert.equal(savedTime(timeForField('24:00')!, '24:00'), '24:00');
-    assert.equal(savedTime('00:00', '24:00'), '24:00');
-    assert.equal(savedTime('01:00', '24:00'), '01:00', 'a time the person changed is saved as typed');
-    assert.equal(savedTime('17:00', undefined), '17:00');
+test('the shift form shows what it saves: a 24:00 start is the next morning, and 00:00–00:00 is the whole day', () => {
+    assert.deepEqual(shiftForFields('2026-12-19', '24:00', '08:00'), { date: '2026-12-20', start: '00:00', end: '08:00' });
+    assert.deepEqual(shiftForFields('2026-12-31', '24:00', '06:00'), { date: '2027-01-01', start: '00:00', end: '06:00' });
+    assert.deepEqual(shiftForFields('2026-12-12', '22:00', '25:00'), { date: '2026-12-12', start: '22:00', end: '01:00' });
+    assert.deepEqual(shiftForFields('2026-12-12', '00:00', '24:00'), { date: '2026-12-12', start: '00:00', end: '00:00' });
+    assert.deepEqual(timesFromFields('00:00', '00:00'), { start: '00:00', end: '24:00' });
+    assert.deepEqual(timesFromFields('00:00', '06:00'), { start: '00:00', end: '06:00' }, 'the same morning can be typed in');
+    assert.deepEqual(timesFromFields('02:00', '06:00'), { start: '02:00', end: '06:00' }, 'no 25:00 or 26:00 comes back');
+    const dashboard = readFileSync('src/dashboardView.ts', 'utf8');
+    assert.doesNotMatch(dashboard, /savedTime/);
+    assert.match(dashboard, /const times = timesFromFields\(startInput\.value, endInput\.value\);\n            const res = calculator\.calculateShiftWage\(this\.date, times\.start, times\.end/, 'the quick-add preview counts what will be saved');
+    assert.match(dashboard, /startTime: times\.start, endTime: times\.end/, 'and checks the 7 days with it');
+});
+
+test('the records page does not add a shift with an emptied date or time', () => {
+    const dashboard = readFileSync('src/dashboardView.ts', 'utf8');
+    const add = dashboard.slice(dashboard.indexOf("tr('Add to records', '加入记录')"), dashboard.indexOf("tr('Add to records', '加入记录')") + 700);
+    assert.match(add, /const missing = shiftFormProblem\(dateInput\.value, startInput\.value, endInput\.value\);/);
 });

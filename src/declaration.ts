@@ -98,7 +98,9 @@ export function splitByDay(shift: Shift): Shift[] {
     const start = minutesOf(shift.startTime);
     let end = minutesOf(shift.endTime);
     if (start === null || end === null) return [shift];
-    if (end <= start) end += 1440;
+    // The same start and end is no time at all, not a day: nothing to split.
+    if (end === start) return [shift];
+    if (end < start) end += 1440;
     const hours = shift.calculatedHours || 0;
     const pieces: Shift[] = [];
     for (let from = start; from < end;) {
@@ -174,13 +176,14 @@ export function summarizeDeclaration(input: DeclarationInput): DeclarationSummar
         const end = ws.clone().add(6, 'days').format('YYYY-MM-DD');
         let vacation = 0;
         let inside = 0;
+        let insideVacation = 0;
         for (let d = ws.clone(); d.format('YYYY-MM-DD') <= end; d.add(1, 'day')) {
             const day = d.format('YYYY-MM-DD');
-            if (tracker.isVacationDay(day)) vacation++;
-            // Only the period's term days tie a window to this sheet; its vacation days follow the 8-hour day.
-            else if (inPeriod(day)) inside++;
+            const off = tracker.isVacationDay(day);
+            if (off) vacation++;
+            if (inPeriod(day)) { if (off) insideVacation++; else inside++; }
         }
-        if (vacation === 7 || inside < needInside) continue;
+        if (vacation === 7 || inside + insideVacation < needInside) continue;
         let other = 0;
         let here = 0;
         for (const shift of shifts) {
@@ -189,6 +192,8 @@ export function summarizeDeclaration(input: DeclarationInput): DeclarationSummar
             else other += shift.calculatedHours || 0;
         }
         const total = other + here;
+        // A week that reaches this sheet only through its vacation days is shown when it is over 28 hours, never hidden.
+        if (inside === 0 && total <= 28) continue;
         if (!peak || total > peak.total) peak = { start, end, total: round(total), other: round(other), here: round(here), mixesVacation: vacation > 0 };
     }
     // No hours at all: there is no busiest week to show.
@@ -275,7 +280,7 @@ export function buildDeclarationNote(input: DeclarationInput): string {
         '',
         [
             '数字の単位は時間で、休憩時間と有給休暇は含めていません。',
-            s.peak ? '「最も多い連続7日間」は、7日のうち4日以上が対象期間に入るように起点を1日ずつずらして合計を出し、最も多かった期間です。前後の期間の申告と合わせると、授業期間を含むどの7日間も一度ずつ確認できます。' : '',
+            s.peak ? '「最も多い連続7日間」は、対象期間の授業期間の日を1日でも含む7日間を、起点を1日ずつずらしてすべて合計し、最も多かった期間です。長期休業の日だけで対象期間に入る7日間は、28時間を超える場合に示します。' : '',
             s.vacationDaysOver.length === 0 ? '' : s.vacationDaysOver.length > 3 ? '備考の「8時間超」は他の勤務先と当店の合計で判断しています。' : '長期休業中の「計」は他の勤務先と当店の合計です。'
         ].join(''),
         '',

@@ -301,9 +301,21 @@ export function shiftFormProblem(date: string, start: string, end: string): 'dat
 }
 
 /**
- * The time to save from a time field: the saved one when the field still shows it as timeForField did, so a shift
- * of 00:00–24:00 or one starting 24:00 saved without touching its times stays exactly as it was.
+ * A saved shift as the form shows it, so what is on screen is what gets saved: a start of 24:00 or later is the next
+ * date's early morning (24:00–08:00 on the 19th shows as 00:00–08:00 on the 20th), and every time fits a time field.
  */
-export function savedTime(field: string, original: string | undefined): string {
-    return original !== undefined && timeForField(original) === field ? original : field;
+export function shiftForFields(date: string, start: string, end: string): { date: string; start: string; end: string } {
+    const hour = (time: string) => { const m = /^(\d{1,2}):\d{2}$/.exec(time); return m ? Number(m[1]) : NaN; };
+    let shown = date;
+    if (hour(start) >= 24 && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        const next = new Date(`${date}T12:00:00Z`);
+        next.setUTCDate(next.getUTCDate() + 1);
+        shown = next.toISOString().slice(0, 10);
+    }
+    return { date: shown, start: timeForField(start) ?? start, end: timeForField(end) ?? end };
+}
+
+/** The times to save from a form: 00:00–00:00 can only mean the whole day, saved as 00:00–24:00. */
+export function timesFromFields(start: string, end: string): { start: string; end: string } {
+    return start === '00:00' && end === '00:00' ? { start, end: '24:00' } : { start, end };
 }

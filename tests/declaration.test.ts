@@ -367,3 +367,33 @@ test('a night shift counts on the days it was worked: 22:00–06:00 is 2 h on it
     const s = summarizeDeclaration(input([night, day] as never, { start: '2026-12-15', end: '2026-12-21', vacationPeriods: [{ start: '2026-12-01', end: '2026-12-31' }] }));
     assert.deepEqual(s.vacationDaysOver.map((d: { date: string; hours: number }) => [d.date, d.hours]), [['2026-12-15', 11]]);
 });
+
+// 2026-12-11 Gemini re-review
+test('a mixed week whose only day in the period is a long-vacation day is still checked against 28 hours', () => {
+    const shifts = ['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'].map(d => shift(d, '松屋高田馬場', 6));
+    shifts.push(shift('2026-12-14', 'ローソン新宿', 8));
+    const s = summarizeDeclaration(input(shifts, { start: '2026-12-14', end: '2026-12-20', vacationPeriods: [{ start: '2026-12-14', end: '2026-12-31' }] }));
+    assert.equal(s.peak?.total, 32);
+    assert.equal(s.peak?.mixesVacation, true);
+});
+
+test('the sheet says how the busiest 7 days were picked, as it picks them', () => {
+    const note = buildDeclarationNote(input([shift('2026-12-08', '松屋高田馬場', 7)]));
+    assert.doesNotMatch(note, /4日以上/);
+    assert.match(note, /対象期間の授業期間の日を1日でも含む7日間/);
+});
+
+test('a shift with the same start and end is not split into a made-up day', () => {
+    const pieces = splitByDay(shift('2026-12-14', 'ローソン新宿', 0, { startTime: '09:00', endTime: '09:00' }));
+    assert.equal(pieces.length, 1);
+    assert.equal(pieces[0].date, '2026-12-14');
+});
+
+test('the sheet loads the night shift that ends on the first day of its earliest window', () => {
+    const main = readFileSync('src/main.ts', 'utf8');
+    assert.match(main, /expandShiftsInRange\(this\.shiftData, this\.settings, moment\(start, 'YYYY-MM-DD'\)\.subtract\(7, 'days'\)/);
+    const night = shift('2026-11-30', '松屋高田馬場', 8, { startTime: '22:00', endTime: '06:00' });
+    const rest = ['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'].map(d => shift(d, '松屋高田馬場', 5));
+    const s = summarizeDeclaration(input([night, ...rest, shift('2026-12-07', 'ローソン新宿', 4)]));
+    assert.equal(s.peak?.total, 30);
+});
