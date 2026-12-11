@@ -116,7 +116,7 @@ export function splitByDay(shift: Shift): Shift[] {
     }
     // Rounding to the minute must not add or lose time: the last piece takes what is left.
     const rest = Math.round(hours * 60) / 60 - pieces.slice(0, -1).reduce((sum, piece) => sum + piece.calculatedHours, 0);
-    if (pieces.length) pieces[pieces.length - 1]!.calculatedHours = Math.round(rest * 60) / 60;
+    if (pieces.length) pieces[pieces.length - 1].calculatedHours = Math.round(rest * 60) / 60;
     return pieces;
 }
 
