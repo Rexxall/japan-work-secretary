@@ -299,3 +299,11 @@ export function shiftFormProblem(date: string, start: string, end: string): 'dat
     if (!/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end)) return 'time';
     return null;
 }
+
+/**
+ * The time to save from a time field: the saved one when the field still shows it as timeForField did, so a shift
+ * of 00:00–24:00 or one starting 24:00 saved without touching its times stays exactly as it was.
+ */
+export function savedTime(field: string, original: string | undefined): string {
+    return original !== undefined && timeForField(original) === field ? original : field;
+}

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_INCOME_ALERTS, countOutdatedAlerts, migrateIncomeAlerts, replaceOutdatedAlerts } from '../src/incomeAlerts';
-import { calendarSyncFromSaved, getStoreWageBand, normalizeStoreConfigs, shiftFormProblem, timeForField } from '../src/data';
+import { calendarSyncFromSaved, getStoreWageBand, normalizeStoreConfigs, savedTime, shiftFormProblem, timeForField } from '../src/data';
 import { readFileSync } from 'node:fs';
 
 test('1.1.x on/off switches become the three income alerts, keeping which were on', () => {
@@ -109,5 +109,12 @@ test('times a time field cannot show are shown as the next-morning time; a form 
 
 test('on a long-vacation day the time card answers with the 8-hour day', () => {
     const dashboard = readFileSync('src/dashboardView.ts', 'utf8');
-    assert.match(dashboard, /const left = vacationDay \? Math\.abs\(8 - dayHours\) :/);
+    assert.match(dashboard, /const dayLimited = vacationDay && \(dayHours > 8 \|\| \(!over && 8 - dayHours <= result\.remainingHours\)\);/);
+});
+
+test('a 00:00–24:00 or 24:00–08:00 shift saved without touching its times stays as it was', () => {
+    assert.equal(savedTime(timeForField('24:00')!, '24:00'), '24:00');
+    assert.equal(savedTime('00:00', '24:00'), '24:00');
+    assert.equal(savedTime('01:00', '24:00'), '01:00', 'a time the person changed is saved as typed');
+    assert.equal(savedTime('17:00', undefined), '17:00');
 });
