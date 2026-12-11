@@ -16,3 +16,8 @@ export const Platform = { isDesktopApp: false };
 export class Modal {
     constructor(public app?: unknown) {}
 }
+
+/** Notices are not shown in tests. */
+export class Notice {
+    constructor(_message?: string, _timeout?: number) {}
+}
