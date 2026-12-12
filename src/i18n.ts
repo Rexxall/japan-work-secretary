@@ -5,7 +5,8 @@ export function isZh(): boolean {
 	return getLanguage().toLowerCase().startsWith('zh');
 }
 
-/** The Chinese text when the interface is Chinese, otherwise the English. */
-export function tr(en: string, zh: string): string {
+/** Japanese falls back to English when a translation is not supplied. */
+export function tr(en: string, zh: string, ja?: string): string {
+	if (ja !== undefined && getLanguage().toLowerCase().startsWith('ja')) return ja;
 	return isZh() ? zh : en;
 }

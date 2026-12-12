@@ -368,6 +368,74 @@ test('a night shift counts on the days it was worked: 22:00–06:00 is 2 h on it
     assert.deepEqual(s.vacationDaysOver.map((d: { date: string; hours: number }) => [d.date, d.hours]), [['2026-12-15', 11]]);
 });
 
+const vacation = { vacationPeriods: [{ start: '2026-12-07', end: '2026-12-13' }] };
+const night = shift('2026-12-12', stores[0].name, 9, { startTime: '22:00', endTime: '07:00' });
+
+test('vacation night: 22:00–07:00 warns on the start date', () => {
+    const data = input([Object.freeze(night)], vacation);
+    const s = summarizeDeclaration(data);
+    assert.deepEqual(s.vacationDaysOver.map(d => [d.date, d.hours]), [['2026-12-12', 9]]);
+    assert.deepEqual([...s.hereByDay.values()].map(rows => rows[0].calculatedHours), [2, 7]);
+    const note = buildDeclarationNote(data);
+    assert.match(note, /12\/12（土）.*9時間/);
+    assert.match(note, /日をまたぐ勤務は開始日に計上/);
+    assert.match(note, /12\/12（土） \| .*長期休業・8時間超/);
+    assert.doesNotMatch(note, /12\/13（日） \| .*8時間超/);
+    assert.equal(mergeDeclarationNote(note, note), note);
+});
+
+test('vacation night: a recorded hour leaves exactly 8 h', () => {
+    const saved = { ...night, breakMinutes: 60 };
+    const shifts = expandShiftsInRange({ shifts: [saved], recurringShifts: [] }, wageSettings, moment(night.date), moment(night.date));
+    assert.equal(shifts[0].calculatedHours, 8);
+    assert.deepEqual(summarizeDeclaration(input(shifts, vacation)).vacationDaysOver, []);
+    assert.equal(saved.calculatedHours, 9);
+});
+
+test('vacation night: two separate 5 h shifts stay separate', () => {
+    const shifts = [
+        shift('2026-12-12', stores[0].name, 5, { startTime: '18:00', endTime: '23:00' }),
+        shift('2026-12-13', stores[0].name, 5, { startTime: '01:00', endTime: '06:00' })
+    ];
+    assert.deepEqual(summarizeDeclaration(input(shifts, vacation)).vacationDaysOver, []);
+});
+
+test('vacation night: only the start date qualifies', () => {
+    const last = input([night], { ...vacation, end: night.date });
+    assert.equal(summarizeDeclaration(last).vacationDaysOver.length, 1);
+    assert.equal(summarizeDeclaration(last).hereByDay.size, 1);
+    assert.deepEqual(summarizeDeclaration(input([night], { ...vacation, start: '2026-12-13' })).vacationDaysOver, []);
+    const term = summarizeDeclaration(input([night], { vacationPeriods: [{ start: '2026-12-13', end: '2026-12-31' }] }));
+    assert.deepEqual(term.vacationDaysOver, []);
+    assert.equal(term.peak?.total, 9);
+});
+
+test('vacation night: label 18:00–03:00 as 日またぎ勤務', () => {
+    const evening = { ...night, startTime: '18:00', endTime: '03:00' };
+    const note = buildDeclarationNote(input([evening], vacation));
+    assert.match(note, /12\/12（土） 日またぎ勤務9時間/);
+    assert.doesNotMatch(note, /夜勤/);
+});
+
+test('vacation night: explain both combined hours and overnight counting', () => {
+    const days = ['2026-12-07', '2026-12-08', '2026-12-09'].map(date =>
+        shift(date, stores[0].name, 9, { startTime: '09:00', endTime: '18:00' }));
+    for (const shifts of [[night, days[0]], [night, ...days]]) {
+        const note = buildDeclarationNote(input(shifts, vacation));
+        assert.match(note, /長期休業中の「計」は他の勤務先と当店の合計です。/);
+        assert.match(note, /「8時間超」は1日の合計または1回の勤務で判断します。日をまたぐ勤務は開始日に計上し、表の時間は日付ごとに分けています。/);
+    }
+});
+
+test('vacation night: keep a separate daily excess', () => {
+    const day = shift(night.date, stores[0].name, 8, { startTime: '09:00', endTime: '17:00' });
+    const data = input([night, day], vacation);
+    assert.deepEqual(summarizeDeclaration(data).vacationDaysOver.map(d => [d.date, d.hours]), [[night.date, 10]]);
+    assert.match(buildDeclarationNote(data), /12\/12（土） 計10時間 日またぎ勤務9時間/);
+    const same = input([night, { ...day, startTime: '10:00', calculatedHours: 7 }], vacation);
+    assert.match(buildDeclarationNote(same), /12\/12（土） 計9時間 日またぎ勤務9時間/);
+});
+
 // 2026-12-11 Gemini re-review
 test('a mixed week whose only day in the period is a long-vacation day is still checked against 28 hours', () => {
     const shifts = ['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'].map(d => shift(d, '松屋高田馬場', 6));

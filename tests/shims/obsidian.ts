@@ -2,8 +2,9 @@
 // moment is installed with the obsidian package (its own dependency), the same library Obsidian ships.
 import moment from 'moment';
 export { moment };
+export const locale = { language: 'en' };
 export function getLanguage(): string {
-    return 'en';
+    return locale.language;
 }
 /** Tests that need a reply set `net.handler`; otherwise there is no network. */
 export const net: { handler: null | ((request: { url: string; method: string; headers: Record<string, string>; body?: string }) => unknown) } = { handler: null };

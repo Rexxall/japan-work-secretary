@@ -40,7 +40,7 @@ export interface DeclarationSummary {
     otherHours: number;
     peak: { start: string; end: string; total: number; other: number; here: number; mixesVacation: boolean } | null;
     vacationDays: number;
-    vacationDaysOver: { date: string; hours: number }[];
+    vacationDaysOver: { date: string; hours: number; overnightHours?: number; overnightOnly?: boolean }[];
 }
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -91,8 +91,7 @@ const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2
 
 /**
  * A shift as the days it falls on: a night shift 22:00–06:00 is 22:00–24:00 on its date and 00:00–06:00 the next
- * day, its hours shared by the time on each side of midnight. The 8-hour day, the 28-hour week and the month a
- * sheet covers all count hours on the day they were worked. Exposed for tests.
+ * day, its hours shared by the time on each side of midnight. Daily and weekly totals use these pieces.
  */
 export function splitByDay(shift: Shift): Shift[] {
     const start = minutesOf(shift.startTime);
@@ -120,6 +119,12 @@ export function splitByDay(shift: Shift): Shift[] {
     const rest = Math.round(hours * 60) / 60 - pieces.slice(0, -1).reduce((sum, piece) => sum + piece.calculatedHours, 0);
     if (pieces.length) pieces[pieces.length - 1].calculatedHours = Math.round(rest * 60) / 60;
     return pieces;
+}
+
+/** Check the unsplit shift. Its hours already exclude confirmed breaks. */
+export function isOverlongVacationNight(shift: Shift, tracker: HoursTracker): boolean {
+    return counted(shift) && shift.calculatedHours > HoursTracker.VACATION_DAILY_MAX
+        && tracker.isVacationDay(shift.date) && splitByDay(shift).length > 1;
 }
 
 /** Hours and windows behind the sheet. Exposed for tests. */
@@ -200,7 +205,14 @@ export function summarizeDeclaration(input: DeclarationInput): DeclarationSummar
     if (peak && peak.total === 0) peak = null;
 
     const vacationDayList = days.filter(day => tracker.isVacationDay(day));
-    const vacationDaysOver = tracker.findVacationDaysOverLimit(shifts.filter(s => inPeriod(s.date)));
+    const vacationDaysOver: DeclarationSummary['vacationDaysOver'] = tracker.findVacationDaysOverLimit(shifts.filter(s => inPeriod(s.date)));
+    for (const shift of input.shifts) {
+        if (!inPeriod(shift.date) || !isOverlongVacationNight(shift, tracker)) continue;
+        const day = vacationDaysOver.find(d => d.date === shift.date);
+        if (day) day.overnightHours = shift.calculatedHours;
+        else vacationDaysOver.push({ date: shift.date, hours: shift.calculatedHours, overnightHours: shift.calculatedHours, overnightOnly: true });
+    }
+    vacationDaysOver.sort((a, b) => a.date.localeCompare(b.date));
 
     return {
         otherWorkplaces: order.map((key, index) => (input.showOtherNames ? key : `他の勤務先${index + 1}`)),
@@ -256,7 +268,11 @@ export function buildDeclarationNote(input: DeclarationInput): string {
         // A long list would push the table onto a second page; past three days the table's 備考 column carries them.
         const overText = s.vacationDaysOver.length === 0 ? 'なし'
             : s.vacationDaysOver.length > 3 ? `${s.vacationDaysOver.length}日（表の備考欄に「8時間超」）`
-                : s.vacationDaysOver.map(d => `${jpDate(d.date)} 計${h(d.hours)}時間`).join('、');
+                : s.vacationDaysOver.map(d => {
+                    const total = d.overnightOnly ? '' : ` 計${h(d.hours)}時間`;
+                    const night = d.overnightHours ? ` 日またぎ勤務${h(d.overnightHours)}時間` : '';
+                    return jpDate(d.date) + total + night;
+                }).join('、');
         lines.push(`- **長期休業中（1日8時間以内）：** ${s.vacationDays}日、8時間を超えた日 ${overText}`);
     }
 
@@ -276,12 +292,15 @@ export function buildDeclarationNote(input: DeclarationInput): string {
         lines.push(`| ${jpDate(day)} | ${otherCells.join(' | ')}${labels.length ? ' | ' : ''}${otherTotal ? h(otherTotal) : ''} | ${hereTotal ? h(hereTotal) : ''} | ${cell(hereText)} | ${notes.join('、')} |`);
     }
 
+    const combinedHoursNote = '長期休業中の「計」は他の勤務先と当店の合計です。';
     lines.push(
         '',
         [
             '数字の単位は時間で、有給休暇は含めていません。休憩時間は、確認済みの日は差し引き、未確認の日はシフトどおりの時間で数えています。',
             s.peak ? '「最も多い連続7日間」は、対象期間の授業期間の日を1日でも含む7日間を、起点を1日ずつずらしてすべて合計し、最も多かった期間です。長期休業の日だけで対象期間に入る7日間は、28時間を超える場合に示します。' : '',
-            s.vacationDaysOver.length === 0 ? '' : s.vacationDaysOver.length > 3 ? '備考の「8時間超」は他の勤務先と当店の合計で判断しています。' : '長期休業中の「計」は他の勤務先と当店の合計です。'
+            s.vacationDaysOver.some(d => d.overnightHours)
+                ? combinedHoursNote + '「8時間超」は1日の合計または1回の勤務で判断します。日をまたぐ勤務は開始日に計上し、表の時間は日付ごとに分けています。'
+                : s.vacationDaysOver.length === 0 ? '' : s.vacationDaysOver.length > 3 ? '備考の「8時間超」は他の勤務先と当店の合計で判断しています。' : combinedHoursNote
         ].join(''),
         '',
         `根拠：出入国在留管理庁「「留学」の在留資格に係る資格外活動許可について」の「１週について２８時間以内（教育機関の長期休業期間にあっては、１日について８時間以内）」（<${ISA_STUDENT_WORK_URL}>\u3000${DECLARATION_RULE_CHECKED}閲覧）。出入国管理及び難民認定法施行規則第19条第5項第1号（<${EGOV_ORDINANCE_URL}>）。`,

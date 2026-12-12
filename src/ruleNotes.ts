@@ -1,7 +1,18 @@
 /** Short explanations shown next to a check, with the official page they rest on. */
 import { tr } from './i18n';
+import { formatHM, formatHMWords } from './overview';
 
 export const ISA_STUDENT_WORK_URL = 'https://www.moj.go.jp/isa/applications/procedures/nyuukokukanri07_00003.html';
+
+export function vacationNightWarning(hours: number): string {
+    const [h, m] = formatHM(hours).split(':').map(Number);
+    const durationJa = `${h}時間${m ? `${m}分` : ''}`;
+    return tr(
+        `Long vacation: this ${formatHMWords(hours, false)} shift is over 8 h. Overnight shifts count toward their start date.`,
+        `长假期间，这班工作 ${formatHMWords(hours, true)}，超过 8 小时。跨夜班按开工日计。`,
+        `長期休業中のこの勤務は${durationJa}で、1日8時間を超えています。日をまたぐ勤務は、始めた日の分として数えます。`
+    );
+}
 
 /** The official page does not say how a week that crosses into the long vacation is counted. */
 export function appendMixedWeekNote(el: HTMLElement) {

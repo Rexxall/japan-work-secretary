@@ -3,13 +3,13 @@ import { moment, Moment } from './time';
 import { isZh, tr } from './i18n';
 import JapanWorkSecretaryPlugin, { errorMessage } from './main';
 import { HoursTracker, parseVacationPeriods } from './hoursTracker';
-import { splitByDay } from './declaration';
+import { isOverlongVacationNight, splitByDay } from './declaration';
 import { WageCalculator, WageResult } from './wageCalculator';
 import { HolidayUtility } from './holidayUtility';
 import { ShiftPattern, formatHM, formatHMWords, recentPatterns, shortTime, splitEarned } from './overview';
 import { ExchangeRateSnapshot, Shift, ShiftTemplatePattern, getStoreColorClass, getStoreShortName, getStoreWageBand, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId, shiftFormProblem, shiftForFields, timeForField, timesFromFields } from './data';
 import { PolicyExplanationModal } from './policyModal';
-import { appendMixedWeekNote, breakUnconfirmedText } from './ruleNotes';
+import { appendMixedWeekNote, breakUnconfirmedText, vacationNightWarning } from './ruleNotes';
 import { expandShiftsInRange } from './shiftRange';
 
 
@@ -592,11 +592,14 @@ export class DashboardView extends ItemView {
     }
 
     /** Long-break, unconfirmed-break and over-8-hour notes under the 7-day figure, shared by both overview looks. */
-    private appendPeakNotes(card: HTMLElement, result: ReturnType<HoursTracker['checkPeak7DayWindow']>, tracker: HoursTracker, selected: string, shiftsForCheck: Shift[], rawShifts: Shift[]) {
+    private appendPeakNotes(card: HTMLElement, result: ReturnType<HoursTracker['checkPeak7DayWindow']>, tracker: HoursTracker, selected: string, shiftsForCheck: Shift[], rawShifts: Shift[], nightsOver: Shift[]) {
         if (result.mixesVacation && result.totalHoursLast7Days > 0) {
             appendMixedWeekNote(card.createDiv({ cls: `ap-notice ${result.isOverLimit ? 'is-danger' : 'is-warn'} jws-card-note` }).createDiv());
-        } else if (tracker.isVacationDay(selected)) {
+        } else if (tracker.isVacationDay(selected) && !nightsOver.length) {
             card.createDiv({ cls: 'ap-notice is-good jws-card-note', text: tr('Long break: up to 8 h per day.', '长假期间：每天最多 8 小时。') });
+        }
+        for (const night of nightsOver) {
+            card.createDiv({ cls: 'ap-notice is-danger jws-card-note', text: `${moment(night.date).format('M/D')} · ${vacationNightWarning(night.calculatedHours)}` });
         }
         const unconfirmed = this.unconfirmedBreaks(rawShifts, result.peakWindowStart, result.peakWindowEnd);
         if (unconfirmed.dates.length > 0) {
@@ -627,7 +630,9 @@ export class DashboardView extends ItemView {
         const shiftsForCheck = rawShifts.flatMap(splitByDay);
         const result = tracker.checkPeak7DayWindow(shiftsForCheck, selected);
         const over = result.isOverLimit;
-        const tone = over ? 'is-danger' : result.totalHoursLast7Days / 28 >= 0.85 ? 'is-warn' : '';
+        const nightsOver = rawShifts.filter(s => isOverlongVacationNight(s, tracker));
+        const night = nightsOver.find(s => s.date === selected);
+        const tone = over || night ? 'is-danger' : result.totalHoursLast7Days / 28 >= 0.85 ? 'is-warn' : '';
 
         const card = parent.createDiv({ cls: `ap-card jws-timecard ${tone}`.trim() });
         card.createDiv({ cls: 'jws-tc-slot', attr: { 'aria-hidden': 'true' } });
@@ -650,7 +655,10 @@ export class DashboardView extends ItemView {
         // Over 28 h is the bigger problem and is what the card shows then.
         const dayLimited = vacationDay && !over && (dayHours > 8 || 8 - dayHours <= result.remainingHours);
         const left = dayLimited ? Math.abs(8 - dayHours) : over ? result.totalHoursLast7Days - 28 : result.remainingHours;
-        if (dayLimited) {
+        if (night && !over && !dayOver) {
+            const excess = formatHM(night.calculatedHours - HoursTracker.VACATION_DAILY_MAX);
+            main.createDiv({ cls: 'jws-tc-stamp', text: tr(`Over ${excess}`, `超 ${excess}`, `${excess}超過`) });
+        } else if (dayLimited) {
             main.createDiv({ cls: 'jws-tc-stamp', text: dayOver ? tr(`Over ${formatHM(left)}`, `超 ${formatHM(left)}`) : tr(`${formatHM(left)} left`, `还剩 ${formatHM(left)}`) });
             card.createDiv({
                 cls: 'jws-tc-answer',
@@ -662,7 +670,7 @@ export class DashboardView extends ItemView {
             cls: 'jws-tc-stamp',
             text: over ? tr(`Over ${formatHM(left)}`, `超 ${formatHM(left)}`) : tr(`${formatHM(left)} left`, `还剩 ${formatHM(left)}`)
         });
-        if (!dayLimited) card.createDiv({
+        if (!dayLimited && (!night || over)) card.createDiv({
             cls: 'jws-tc-answer',
             text: over
                 ? tr(`${day}: ${formatHMWords(left, false)} over 28 h in these 7 days.`, `${day}：这 7 天超出 ${formatHMWords(left, true)}。`)
@@ -684,7 +692,7 @@ export class DashboardView extends ItemView {
             row.createSpan({ cls: 'jws-tc-hours ap-num', text: formatHM(s.calculatedHours || 0) });
         }
 
-        this.appendPeakNotes(card, result, tracker, selected, shiftsForCheck, rawShifts);
+        this.appendPeakNotes(card, result, tracker, selected, shiftsForCheck, rawShifts, nightsOver);
 
         const now = moment();
         // Overtime is added to the period total, not to single shifts, so what is ahead is the rest of the total.
@@ -709,6 +717,7 @@ export class DashboardView extends ItemView {
         const shiftsForCheck = rawShifts.flatMap(splitByDay);
         const result = tracker.checkPeak7DayWindow(shiftsForCheck, selected);
         const ratio = result.totalHoursLast7Days / 28;
+        const nightsOver = rawShifts.filter(s => isOverlongVacationNight(s, tracker));
         const tone = result.isOverLimit ? 'is-danger' : ratio >= 0.85 ? 'is-warn' : 'is-good';
 
         const card = parent.createDiv({ cls: `ap-card jws-peak-card ${result.isOverLimit ? 'is-danger' : ratio >= 0.85 ? 'is-warn' : ''}`.trim() });
@@ -741,7 +750,7 @@ export class DashboardView extends ItemView {
             col.createDiv({ cls: 'jws-day-bar-label', text: day.format('D') });
         }
 
-        this.appendPeakNotes(card, result, tracker, selected, shiftsForCheck, rawShifts);
+        this.appendPeakNotes(card, result, tracker, selected, shiftsForCheck, rawShifts, nightsOver);
 
         return {
             start: result.peakWindowStart,
@@ -2129,6 +2138,7 @@ class QuickAddShiftModal extends Modal {
             check.removeClass('is-good', 'is-warn', 'is-danger');
             const text = check.createDiv();
             const vacationDay = tracker.isVacationDay(this.date);
+            const nightOver = isOverlongVacationNight(candidate, tracker);
             if (result.isOverLimit) {
                 check.addClass('is-danger');
                 text.createEl('strong', { text: tr(`This makes ${result.totalHoursLast7Days} h in ${range}.`, `这样 ${range} 共 ${result.totalHoursLast7Days} 小时。`) });
@@ -2137,6 +2147,8 @@ class QuickAddShiftModal extends Modal {
             } else if (vacationDay && dayTotal > 8) {
                 check.addClass('is-danger');
                 text.appendText(tr(`Long-break day: ${dayTotal} h that day is over 8 h.`, `长假日：当天共 ${dayTotal} 小时，超过 8 小时。`));
+            } else if (nightOver) {
+                check.addClass('is-danger');
             } else if (vacationDay && !result.mixesVacation) {
                 check.addClass('is-good');
                 text.appendText(tr('Long-break day: up to 8 h per day.', '长假日：每天最多 8 小时。'));
@@ -2145,6 +2157,7 @@ class QuickAddShiftModal extends Modal {
                 text.appendText(tr(`Busiest 7 days with this shift: ${formatHMWords(result.totalHoursLast7Days, false)} in ${range} (${formatHMWords(result.remainingHours, false)} left). `, `加上这班，最忙的 7 天（${range}）共 ${formatHMWords(result.totalHoursLast7Days, true)}，还剩 ${formatHMWords(result.remainingHours, true)}。`));
                 if (result.mixesVacation) appendMixedWeekNote(text);
             }
+            if (nightOver) text.createDiv({ text: vacationNightWarning(candidate.calculatedHours) });
             saveBtn?.setText(result.isOverLimit ? tr('Save anyway', '仍然保存') : tr('Save', '保存'));
             paintChips();
         };

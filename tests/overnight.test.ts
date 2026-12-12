@@ -8,12 +8,72 @@ import { initialKeep, isDuplicateShift } from '../src/reviewModal';
 import { WageCalculator } from '../src/wageCalculator';
 import { createAiClient } from '../src/ai/kit';
 import { cloneDefaultStoreConfigs } from '../src/data';
+import { locale } from './shims/obsidian';
+import { tr } from '../src/i18n';
+import * as ruleNotes from '../src/ruleNotes';
 
 (globalThis as unknown as { window: typeof globalThis }).window = globalThis;
 
 const band = { baseWage: 1200, morningWage: 1300, eveningWage: 1440, nightWage: 1500, holidayBonus: 0, commutingAllowance: 0 };
 const settings = { ...band, overtimeRate: 1.25, customHolidays: [], storeConfigs: [{ name: 'A', aliases: [], wageBands: [{ effectiveFrom: '2026-01-01', ...band }] }] };
 const calc = new WageCalculator(settings as unknown as ConstructorParameters<typeof WageCalculator>[0]);
+
+test('overnight warning: Japanese fallback', () => {
+    try {
+        locale.language = 'ja';
+        assert.equal(tr('English', '中文', '日本語'), '日本語');
+        assert.equal(tr('English', '中文'), 'English');
+    } finally {
+        locale.language = 'en';
+    }
+});
+
+test('overnight warning: three languages', () => {
+    try {
+        for (const [language, expected] of [
+            ['zh-CN', /9 小时.*超过 8 小时.*跨夜班按开工日计/],
+            ['en', /9 h.*over 8 h.*start date/],
+            ['ja', /この勤務は9時間.*8時間.*始めた日の分として数えます/]
+        ] as const) {
+            locale.language = language;
+            assert.match(ruleNotes.vacationNightWarning(9), expected);
+        }
+    } finally {
+        locale.language = 'en';
+    }
+});
+
+test('overnight warning: Japanese wording for the start date', () => {
+    try {
+        locale.language = 'ja';
+        assert.equal(ruleNotes.vacationNightWarning(9), '長期休業中のこの勤務は9時間で、1日8時間を超えています。日をまたぐ勤務は、始めた日の分として数えます。');
+    } finally {
+        locale.language = 'en';
+    }
+});
+
+test('overnight warning: fractional hours in three languages', () => {
+    try {
+        for (const [language, duration] of [['en', '8 h 40 m'], ['zh-CN', '8 小时 40 分'], ['ja', '8時間40分']]) {
+            locale.language = language;
+            const warning = ruleNotes.vacationNightWarning(8.67);
+            assert.ok(warning.includes(duration), warning);
+            assert.doesNotMatch(warning, /8\.67/);
+        }
+    } finally {
+        locale.language = 'en';
+    }
+});
+
+test('overnight warning: preview and both cards', () => {
+    const dashboard = readFileSync('src/dashboardView.ts', 'utf8');
+    const preview = dashboard.slice(dashboard.indexOf('class QuickAddShiftModal'));
+    assert.ok(preview.includes('isOverlongVacationNight(candidate, tracker)'));
+    assert.ok(preview.includes('vacationNightWarning(candidate.calculatedHours)'));
+    const cards = dashboard.slice(dashboard.indexOf('private appendPeakNotes'), dashboard.indexOf('private unconfirmedBreaks'));
+    assert.ok(cards.includes('isOverlongVacationNight(s, tracker)'));
+    assert.ok(cards.includes('vacationNightWarning(night.calculatedHours)'));
+});
 
 /** What the review shows for one row the model returned: the row as read, its hours and wage. */
 function read(startTime: string, endTime: string, date = '2026-12-12') {
