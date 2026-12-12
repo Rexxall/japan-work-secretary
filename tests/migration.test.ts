@@ -128,6 +128,26 @@ test('the shift form shows what it saves: a 24:00 start is the next morning, and
     assert.match(dashboard, /startTime: times\.start, endTime: times\.end/, 'and checks the 7 days with it');
 });
 
+test('editing a saved midnight shift preserves zero hours and full days', () => {
+    const saved = { date: '2026-12-12', startTime: '00:00', endTime: '00:00' };
+    for (const endTime of ['00:00', '24:00']) {
+        const shift = { ...saved, endTime };
+        const shown = shiftForFields(shift.date, shift.startTime, shift.endTime);
+        assert.deepEqual(timesFromFields(shown.start, shown.end, shift), { start: '00:00', end: endTime });
+    }
+    assert.deepEqual(timesFromFields('00:00', '06:00', saved), { start: '00:00', end: '06:00' });
+    assert.deepEqual(timesFromFields('00:00', '00:00', { ...saved, startTime: '20:00' }), { start: '00:00', end: '24:00' });
+    const dashboard = readFileSync('src/dashboardView.ts', 'utf8');
+    assert.equal(dashboard.match(/timesFromFields\(startInput\.value, endInput\.value, this\.shift\)/g)?.length, 2, 'preview and save both use the original shift');
+});
+
+test('editing a saved 24:00–24:00 shift preserves zero hours', () => {
+    const saved = { date: '2026-12-12', startTime: '24:00', endTime: '24:00' };
+    const shown = shiftForFields(saved.date, saved.startTime, saved.endTime);
+    assert.deepEqual(shown, { date: '2026-12-13', start: '00:00', end: '00:00' });
+    assert.deepEqual(timesFromFields(shown.start, shown.end, saved), { start: '00:00', end: '00:00' });
+});
+
 test('the records page does not add a shift with an emptied date or time', () => {
     const dashboard = readFileSync('src/dashboardView.ts', 'utf8');
     const add = dashboard.slice(dashboard.indexOf("tr('Add to records', '加入记录')"), dashboard.indexOf("tr('Add to records', '加入记录')") + 700);

@@ -1933,7 +1933,7 @@ class EditShiftModal extends Modal {
         const updatePreview = () => {
             const calculator = new WageCalculator(this.plugin.settings);
             const pause = readBreak?.();
-            const times = timesFromFields(startInput.value, endInput.value);
+            const times = timesFromFields(startInput.value, endInput.value, this.shift);
             const res = calculator.calculateShiftWage(dateInput.value, times.start, times.end, this.shift.isPaidLeave, pause?.minutes, storeSelect.value, pause?.confirmed);
             renderWagePreview(preview, res);
         };
@@ -1953,7 +1953,7 @@ class EditShiftModal extends Modal {
                 new Notice(missing === 'date' ? tr('Pick a date first.', '先选日期。') : tr('Fill in the start and end time.', '填上开始和结束时间。'));
                 return;
             }
-            const times = timesFromFields(startInput.value, endInput.value);
+            const times = timesFromFields(startInput.value, endInput.value, this.shift);
             const pause = readBreak?.();
             // A shift at a store no longer in settings keeps the pay it was saved with: its rate is gone, so it is
             // never worked out again from another store's rate. Only its note-like fields can change here.

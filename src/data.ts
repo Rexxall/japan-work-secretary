@@ -315,7 +315,8 @@ export function shiftForFields(date: string, start: string, end: string): { date
     return { date: shown, start: timeForField(start) ?? start, end: timeForField(end) ?? end };
 }
 
-/** The times to save from a form: 00:00–00:00 can only mean the whole day, saved as 00:00–24:00. */
-export function timesFromFields(start: string, end: string): { start: string; end: string } {
-    return start === '00:00' && end === '00:00' ? { start, end: '24:00' } : { start, end };
+/** Two midnight fields mean a full day unless editing a saved zero-hour midnight shift. */
+export function timesFromFields(start: string, end: string, saved?: Pick<Shift, 'startTime' | 'endTime'>): { start: string; end: string } {
+    const wasZero = !!saved && saved.startTime === saved.endTime && timeForField(saved.startTime) === '00:00';
+    return start === '00:00' && end === '00:00' && !wasZero ? { start, end: '24:00' } : { start, end };
 }

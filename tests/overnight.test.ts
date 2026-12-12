@@ -43,6 +43,21 @@ test('a 20:00-24:00 shift saved before is still found again when the same roster
     assert.equal(isDuplicateShift(saved, midnight), true);
 });
 
+test('a saved zero-hour shift does not hide a full day in roster review', () => {
+    const saved = { id: 's', date: '2026-12-12', startTime: '00:00', endTime: '00:00', storeName: 'A', calculatedHours: 0, calculatedWage: 0 };
+    const [full] = read('00:00', '24:00');
+    assert.equal(isDuplicateShift([saved], full), false);
+    assert.equal(initialKeep([saved], full, []), true);
+    const savedFull = { ...saved, endTime: '24:00', calculatedHours: full.hours, calculatedWage: full.wage };
+    const [zero] = read('00:00', '00:00');
+    assert.equal(isDuplicateShift([savedFull], zero), false);
+    assert.equal(initialKeep([savedFull], full, []), false);
+    assert.equal(initialKeep([], zero, []), false);
+    const previousMidnight = { ...saved, date: '2026-12-11', startTime: '24:00', endTime: '24:00' };
+    assert.equal(isDuplicateShift([previousMidnight], zero), true);
+    assert.equal(isDuplicateShift([previousMidnight], full), false);
+});
+
 test('a 22:00-25:00 shift saved by 1.9.2 matches the 22:00-01:00 it reads as now', () => {
     const saved = [{ id: 's', date: '2026-12-12', startTime: '22:00', endTime: '25:00', storeName: 'A', calculatedHours: NaN, calculatedWage: 0 }];
     const [again] = parseShiftReply('[{"date":"2026-12-12","startTime":"22:00","endTime":"25:00","storeName":"A"}]', n => n);

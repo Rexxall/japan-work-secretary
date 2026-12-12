@@ -82,12 +82,12 @@ export function shiftTimeProblem(draft: { startTime: string; endTime: string }):
 /**
  * One moment written one way, for comparing shifts: past-midnight times as next-day times, and 24:00 as 00:00
  * (of the next day for a start). 20:00–24:00 and 20:00–00:00, or a 22:00–25:00 saved by 1.9.2 and the
- * 22:00–01:00 read now, are the same shift.
+ * 22:00–01:00 read now, are the same shift. Keep 00:00–24:00 distinct from a zero-hour shift.
  */
 export function sameMomentKey(shift: { date: string; startTime: string; endTime: string }): string {
     let { date, startTime, endTime } = normalizeOvernight(shift);
+    if (endTime === '24:00' && startTime !== '00:00') endTime = '00:00';
     if (startTime === '24:00') { date = addDays(date, 1); startTime = '00:00'; }
-    if (endTime === '24:00') endTime = '00:00';
     return `${date} ${startTime} ${endTime}`;
 }
 
