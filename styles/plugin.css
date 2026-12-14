@@ -19,6 +19,10 @@
 
 /* Header and toolbar */
 .japan-work-dashboard .jws-head.ap-bar-glass { margin: -22px -26px 14px; padding: 18px 26px 12px; }
+/* When the title and the buttons do not fit side by side, the buttons move under the title instead of squeezing it onto two lines. */
+.japan-work-dashboard .jws-head { flex-wrap: wrap; row-gap: var(--ap-s2); }
+.japan-work-dashboard .jws-head .ap-head-main { flex: 1 1 auto; }
+.japan-work-dashboard .jws-head .ap-head-actions { margin-inline-start: auto; }
 
 .japan-work-dashboard .jws-toolbar {
 	display: flex;
