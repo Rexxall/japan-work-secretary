@@ -22,15 +22,23 @@
 
 **需要** Obsidian <!-- DOCS-SYNC:START min -->1.13<!-- DOCS-SYNC:END --> 或更高，只支持电脑；日历同步用 macOS 日历。**花费** 插件免费；AI 读班表是可选的，用你自己的密钥，由服务商按用量收费。
 
-遇到问题？[复制一段排查提示词](docs/troubleshooting.zh-CN.md) 给你的 AI 助手。
+## 其余内容
 
-## 让你的 AI agent 调用
+<details>
+<summary><b>让你的 AI agent 调用</b></summary>
 
 [`skills/japan-work-secretary/`](skills/japan-work-secretary/) 是给 agent 使用本插件的说明。
 把整个文件夹复制到 Claude Code 的 `~/.claude/skills/` 或 Codex 的 `~/.codex/skills/`。
 在 Obsidian 桌面版的「设置 → 常规」中启用「命令行界面」。
 
-## 其余内容
+</details>
+
+<details>
+<summary><b>遇到问题？</b></summary>
+
+遇到问题？[复制一段排查提示词](docs/troubleshooting.zh-CN.md) 给你的 AI 助手。
+
+</details>
 
 <details>
 <summary><b>全部功能</b></summary>

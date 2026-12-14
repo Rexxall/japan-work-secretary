@@ -22,15 +22,23 @@
 
 **動作環境** Obsidian <!-- DOCS-SYNC:START min -->1.13<!-- DOCS-SYNC:END --> 以降のデスクトップ版が必要です。カレンダー同期には macOS のカレンダーを使います。**費用** プラグインは無料です。AI によるシフト表の読み取りは任意で、自分の API キーを使います。料金はサービス提供元から請求されます。
 
-うまく動かないときは、[AI アシスタントに貼る確認用プロンプト](docs/troubleshooting.ja.md)をどうぞ。
+## その他
 
-## AI エージェントから使う
+<details>
+<summary><b>AI エージェントから使う</b></summary>
 
 [`skills/japan-work-secretary/`](skills/japan-work-secretary/) に、エージェントからこのプラグインを操作する手順があります。
 フォルダーごと、Claude Code なら `~/.claude/skills/`、Codex なら `~/.codex/skills/` にコピーしてください。
 Obsidian デスクトップ版の「設定 → 一般」でコマンドラインインターフェースを有効にしてください。
 
-## その他
+</details>
+
+<details>
+<summary><b>うまく動かないときは</b></summary>
+
+うまく動かないときは、[AI アシスタントに貼る確認用プロンプト](docs/troubleshooting.ja.md)をどうぞ。
+
+</details>
 
 <details>
 <summary><b>機能一覧</b></summary>
