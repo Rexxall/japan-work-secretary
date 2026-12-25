@@ -145,6 +145,12 @@ test('time card distinguishes overnight shift excess from calendar day excess', 
     }
 });
 
+// ─── Checks before a shift is saved ───────────────────────────────────────────
+
+const day = (d: string, startTime: string, endTime: string, extra: Partial<Shift> = {}): Shift => ({ ...shift(d, startTime, endTime), breakMinutes: 0, breakConfirmed: true, ...extra });
+const weekly = (dayOfWeek: number, startTime: string, endTime: string) => ({ id: `w${dayOfWeek}`, dayOfWeek, startTime, endTime, storeName: 'Store A' });
+const timesOf = (view: DashboardView) => view.plugin.shiftData.shifts.map(s => `${s.date} ${s.startTime}-${s.endTime}`);
+
 /** A dashboard with no long vacation and nothing written to disk, on the given day. */
 async function termDashboard(shifts: Shift[], on = date) {
     const view = await dashboard(shifts);
@@ -153,6 +159,23 @@ async function termDashboard(shifts: Shift[], on = date) {
     view.currentViewDate = view.selectedDate = moment(on);
     return view;
 }
+
+test('opening a weekly shift and closing it changes nothing; saving replaces that one day', async t => {
+    const view = await termDashboard([]);
+    let writes = 0;
+    view.plugin.saveData = async () => { writes++; };
+    view.plugin.shiftData.recurringShifts = [weekly(6, '17:00', '21:00')];
+    const form = openForm(t, view, 'is-recurring');
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual([writes, timesOf(view), view.plugin.shiftData.recurringShifts[0].exceptions ?? []], [0, [], []]);
+    form.all().filter(el => el.type === 'time')[1].value = '22:00';
+    form.find('dropdown').value = 'Store A';
+    await form.find('mod-cta').click();
+    const [saved] = view.plugin.shiftData.shifts;
+    assert.deepEqual([saved.startTime, saved.endTime, saved.calculatedHours], ['17:00', '22:00', 5]);
+    assert.deepEqual(view.plugin.shiftData.recurringShifts[0].exceptions, [saved.date]);
+    assert.equal(view.getShiftsInRange(moment(saved.date), moment(saved.date)).length, 1);
+});
 
 // ─── Settings ─────────────────────────────────────────────────────────────────
 

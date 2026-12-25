@@ -7,7 +7,7 @@ import { isOverlongVacationNight, splitByDay } from './declaration';
 import { WageCalculator, WageResult } from './wageCalculator';
 import { HolidayUtility } from './holidayUtility';
 import { ShiftPattern, formatHM, formatHMWords, recentPatterns, shortTime, splitEarned } from './overview';
-import { ExchangeRateSnapshot, Shift, ShiftTemplatePattern, getStoreColorClass, getStoreShortName, getStoreWageBand, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId, shiftFormProblem, shiftForFields, timeForField, timesFromFields } from './data';
+import { ExchangeRateSnapshot, RecurringShift, Shift, ShiftTemplatePattern, getStoreColorClass, getStoreShortName, getStoreWageBand, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId, shiftFormProblem, shiftForFields, timeForField, timesFromFields } from './data';
 import { PolicyExplanationModal } from './policyModal';
 import { appendMixedWeekNote, breakUnconfirmedText, vacationNightWarning } from './ruleNotes';
 import { expandShiftsInRange } from './shiftRange';
@@ -939,40 +939,17 @@ export class DashboardView extends ItemView {
 
                 shiftEl.addEventListener('dblclick', (e) => {
                     e.stopPropagation();
-                    void (async () => {
                     if (!this.plugin.ensureScheduleMutationAllowed()) return;
                     const recurringIdParts = parseRecurringInstanceId(s.id);
                     if (recurringIdParts) {
-                        // A recurring occurrence becomes a manual shift first, then opens for editing.
                         const rs = this.plugin.shiftData.recurringShifts.find(r => r.id === recurringIdParts.ruleId);
-                        if (rs) {
-                            rs.exceptions = rs.exceptions || [];
-                            if (!rs.exceptions.includes(dateStr)) {
-                                rs.exceptions.push(dateStr);
-                            }
-                            const calculator = new WageCalculator(this.plugin.settings);
-                            const res = calculator.calculateShiftWage(dateStr, rs.startTime, rs.endTime, false, undefined, rs.storeName);
-                            const newShift: Shift = {
-                                id: crypto.randomUUID(),
-                                date: dateStr,
-                                startTime: rs.startTime,
-                                endTime: rs.endTime,
-                                storeName: rs.storeName,
-                                calculatedHours: res.totalHours,
-                                calculatedWage: res.wageAmount,
-                                isPaidLeave: false
-                            };
-                            this.plugin.shiftData.shifts.push(newShift);
-                            await this.plugin.saveDataStore();
-                            new EditShiftModal(this.plugin.app, newShift, this.plugin, () => this.render()).open();
-                        }
+                        if (rs) this.editOccurrence(rs, dateStr);
                     } else {
                         const shift = this.plugin.shiftData.shifts.find(sh => sh.id === s.id);
                         if (shift) {
                             new EditShiftModal(this.plugin.app, shift, this.plugin, () => this.render()).open();
                         }
                     }
-                })();
                 });
             });
 
@@ -1335,6 +1312,22 @@ export class DashboardView extends ItemView {
         });
     }
 
+    /** Opens one day of a weekly rule for editing. Nothing changes until it is saved, so closing the form leaves the week as it was. */
+    private editOccurrence(rs: RecurringShift, date: string) {
+        const res = new WageCalculator(this.plugin.settings).calculateShiftWage(date, rs.startTime, rs.endTime, false, undefined, rs.storeName);
+        const shift: Shift = {
+            id: crypto.randomUUID(),
+            date,
+            startTime: rs.startTime,
+            endTime: rs.endTime,
+            storeName: rs.storeName,
+            calculatedHours: res.totalHours,
+            calculatedWage: res.wageAmount,
+            isPaidLeave: false
+        };
+        new EditShiftModal(this.plugin.app, shift, this.plugin, () => this.render(), rs).open();
+    }
+
     private handleShiftContextMenu(e: MouseEvent, s: Shift) {
         const menu = new Menu();
         const recurringParts = parseRecurringInstanceId(s.id);
@@ -1344,32 +1337,13 @@ export class DashboardView extends ItemView {
             menu.addItem((item) => {
                 item.setTitle(tr('Edit this occurrence only', '只改这一次'))
                     .setIcon('pencil')
-                    .onClick(async () => {
+                    .onClick(() => {
                         if (!this.plugin.ensureScheduleMutationAllowed()) return;
                         const rsId = recurringParts?.ruleId;
                         if (!rsId) return;
                         const rs = this.plugin.shiftData.recurringShifts.find(r => r.id === rsId);
                         if (rs) {
-                            rs.exceptions = rs.exceptions || [];
-                            if (!rs.exceptions.includes(s.date)) {
-                                rs.exceptions.push(s.date);
-                            }
-                            const calculator = new WageCalculator(this.plugin.settings);
-                            const res = calculator.calculateShiftWage(s.date, rs.startTime, rs.endTime, false, undefined, rs.storeName);
-                            const newShift: Shift = {
-                                id: crypto.randomUUID(),
-                                date: s.date,
-                                startTime: rs.startTime,
-                                endTime: rs.endTime,
-                                storeName: rs.storeName,
-                                calculatedHours: res.totalHours,
-                                calculatedWage: res.wageAmount,
-                                isPaidLeave: false
-                            };
-                            this.plugin.shiftData.shifts.push(newShift);
-                            await this.plugin.saveDataStore();
-                            // 转换完立即打开编辑 Modal
-                            new EditShiftModal(this.plugin.app, newShift, this.plugin, () => this.render()).open();
+                            this.editOccurrence(rs, s.date);
                         }
                     });
             });
@@ -1918,7 +1892,8 @@ class EditShiftModal extends Modal {
     private plugin: JapanWorkSecretaryPlugin;
     private onSave: () => void;
 
-    constructor(app: App, shift: Shift, plugin: JapanWorkSecretaryPlugin, onSave: () => void) {
+    /** `replaces`: the shift is one day of this weekly rule and joins the records only when it is saved. */
+    constructor(app: App, shift: Shift, plugin: JapanWorkSecretaryPlugin, onSave: () => void, private replaces?: RecurringShift) {
         super(app);
         this.shift = shift;
         this.plugin = plugin;
@@ -1984,6 +1959,12 @@ class EditShiftModal extends Modal {
                     new Notice(tr(`${storeSelect.value} is no longer in settings, so its pay cannot be worked out again. Add the store back under Stores and hourly rates to change this shift's date, times or break.`, `${storeSelect.value} 已不在设置里，没法重算工资。要改这个班的日期、时间或休息，请先在“店铺和时薪”里加回这家店。`), 10000);
                     return;
                 }
+            }
+            if (this.replaces) {
+                const skipped = this.replaces.exceptions ??= [];
+                if (!skipped.includes(this.shift.date)) skipped.push(this.shift.date);
+                this.plugin.shiftData.shifts.push(this.shift);
+                this.replaces = undefined;
             }
             this.shift.date = dateInput.value;
             this.shift.startTime = times.start;
