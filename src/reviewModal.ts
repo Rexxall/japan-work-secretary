@@ -5,7 +5,7 @@ import { ParsedShiftDraft, isRosterNameMatch, sameMomentKey, shiftTimeProblem, s
 import { Shift, normalizeStoreConfigs } from './data';
 import { isOverlongVacationNight, splitByDay } from './declaration';
 import { HoursTracker, parseVacationPeriods } from './hoursTracker';
-import { expandShiftsInRange, overlappingShifts, sameStore, shiftsAround } from './shiftRange';
+import { commutingAlreadyPaid, expandShiftsInRange, overlappingShifts, sameStore, shiftsAround } from './shiftRange';
 import { moment } from './time';
 import { WageCalculator } from './wageCalculator';
 import { breakUnconfirmedText } from './ruleNotes';
@@ -142,7 +142,9 @@ export class ShiftReviewModal extends Modal {
             }
             const problem = shiftTimeProblem(row);
             if (problem) info.createSpan({ cls: 'ap-pill is-warn jws-review-problem', text: problem === 'empty' ? tr('Start and end are the same', '开始和结束一样') : tr(`Check the times: ${row.startTime}–${row.endTime}`, `核对时间：${row.startTime}–${row.endTime}`) });
-            const wage = calculator.calculateShiftWage(row.date, row.startTime, row.endTime, false, undefined, row.storeName);
+            const earlier = this.rows.slice(0, this.rows.indexOf(row)).filter(other => other.keep).map(asShift);
+            const sameDay = [...shiftsAround(this.plugin.shiftData, this.plugin.settings, row.date), ...earlier];
+            const wage = calculator.calculateShiftWage(row.date, row.startTime, row.endTime, false, undefined, row.storeName, undefined, commutingAlreadyPaid(sameDay, this.plugin.settings, row.date, row.storeName));
             if (problem !== 'unreadable') info.createSpan({ cls: 'ap-num', text: `${wage.totalHours.toFixed(2)} h · ¥${Math.round(wage.wageAmount).toLocaleString()}` });
             if (wage.ifBreak) info.createSpan({ cls: 'ap-pill is-warn ap-num', text: tr(`${wage.ifBreak.totalHours.toFixed(2)} h with break`, `扣休息 ${wage.ifBreak.totalHours.toFixed(2)} 小时`), attr: { title: breakUnconfirmedText(wage.ifBreak) } });
             if (isDuplicateShift(this.plugin.shiftData.shifts, row)) info.createSpan({ cls: 'ap-pill', text: tr('Already saved', '已存在') });

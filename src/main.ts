@@ -12,7 +12,7 @@ import { buildPayNote, buildShiftsIcs, mergePayNote } from './exportShifts';
 import { mergeCssClasses } from './noteClass';
 import { buildDeclarationNote, declarationFileName, mergeDeclarationNote, numberedFileName, resaveTarget, storeNameResolver } from './declaration';
 import { DeclarationModal } from './declarationModal';
-import { expandShiftsInRange } from './shiftRange';
+import { expandShiftsInRange, payCommutingOncePerDay } from './shiftRange';
 import { parseVacationPeriods } from './hoursTracker';
 import { WageCalculator } from './wageCalculator';
 import { CalendarSyncAction, MacCalendarSync } from './macCalendarSync';
@@ -205,6 +205,7 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             shift.calculatedHours = result.totalHours;
             shift.calculatedWage = result.wageAmount;
         }
+        payCommutingOncePerDay(this.shiftData.shifts, this.settings, calculator);
         return oldAi;
 	}
 
@@ -341,6 +342,7 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         }
 
         if (newlyAddedShifts.length > 0) {
+            payCommutingOncePerDay(this.shiftData.shifts, this.settings, calculator);
             await this.saveDataStore();
             new Notice(tr(`Added ${newlyAddedShifts.length} new shifts.`, `新增 ${newlyAddedShifts.length} 个班次。`));
             if (!this.calendarSyncOn()) return;

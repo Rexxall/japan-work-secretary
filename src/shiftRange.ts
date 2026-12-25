@@ -60,12 +60,40 @@ export function expandShiftsInRange(data: Pick<JapanWorkSecretaryData, 'shifts' 
     }
 
     shifts.sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
+    payCommutingOncePerDay(shifts, settings, calculator);
     return shifts;
+}
+
+const hasOwnPay = (shift: Shift, settings: JapanWorkSecretarySettings) => !shift.isPaidLeave && knowsStore(settings, shift.storeName);
+
+/** The commuting allowance is per day: of several shifts at one store on one day, only the first carries it. */
+export function payCommutingOncePerDay(shifts: Shift[], settings: JapanWorkSecretarySettings, calculator: WageCalculator): void {
+    const byDate = new Map<string, Shift[]>();
+    for (const shift of shifts) {
+        const list = byDate.get(shift.date);
+        if (list) list.push(shift); else byDate.set(shift.date, [shift]);
+    }
+    for (const list of byDate.values()) {
+        if (list.length < 2) continue;
+        const paid = new Set<string>();
+        for (const shift of [...list].sort((a, b) => a.startTime.localeCompare(b.startTime))) {
+            if (!hasOwnPay(shift, settings)) continue;
+            const store = getStoreDisplayName(settings, shift.storeName);
+            if (paid.has(store)) shift.calculatedWage = calculator.calculateShiftWage(shift.date, shift.startTime, shift.endTime, false, shift.breakMinutes, shift.storeName, shift.breakConfirmed, true).wageAmount;
+            paid.add(store);
+        }
+    }
 }
 
 /** The same workplace by name or alias. A store no longer in settings is only itself. */
 export function sameStore(settings: JapanWorkSecretarySettings, a: string, b: string): boolean {
     return a === b || (knowsStore(settings, a) && knowsStore(settings, b) && getStoreDisplayName(settings, a) === getStoreDisplayName(settings, b));
+}
+
+/** Whether one of these shifts already carries the day's commuting allowance at this store. */
+export function commutingAlreadyPaid(shifts: Shift[], settings: JapanWorkSecretarySettings, date: string, storeName: string): boolean {
+    const store = getStoreDisplayName(settings, storeName);
+    return shifts.some(s => s.date === date && hasOwnPay(s, settings) && getStoreDisplayName(settings, s.storeName) === store);
 }
 
 /** Start and end in minutes on one time line, so shifts on neighbouring days can be compared. Null when a time cannot be read. */

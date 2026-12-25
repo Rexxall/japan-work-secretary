@@ -293,6 +293,65 @@ test('a shift that overlaps a night shift or a weekly shift is not saved', async
     assert.equal(free.plugin.shiftData.shifts.length, 2, 'starting as the night shift ends is fine');
 });
 
+// ─── Pay over a period ────────────────────────────────────────────────────────
+
+/** Every hour at ¥1,200, so the overtime premium is ¥300 an hour. */
+async function flatPay(shifts: Shift[], commutingAllowance = 0) {
+    const view = await termDashboard([]);
+    const flat = { baseWage: 1200, morningWage: 1200, eveningWage: 1200, nightWage: 1200, holidayBonus: 0, commutingAllowance };
+    for (const store of view.plugin.settings.storeConfigs) { Object.assign(store, flat); store.wageBands?.forEach(band => Object.assign(band, flat)); }
+    view.plugin.shiftData.shifts = shifts;
+    return (start: string, end: string) => view['getMonthlyWage'](moment(start), moment(end));
+}
+
+test('a week across two months keeps its overtime, in the month the hours over 40 were worked', async () => {
+    const pay = await flatPay(['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'].map(d => day(d, '09:00', '17:00')));
+    assert.equal(pay('2026-11-30', '2026-12-05'), 60000);
+    assert.equal(pay('2026-11-01', '2026-11-30'), 9600);
+    assert.equal(pay('2026-12-01', '2026-12-31'), 50400);
+    assert.equal(pay('2026-12-01', '2026-12-04'), 38400, 'nothing over 40 yet');
+});
+
+test('paid leave is not worked time: it adds no overtime and is paid for the hours scheduled', async () => {
+    const worked = ['22', '23', '24', '25', '26'].map(d => day(`2026-12-${d}`, '09:00', '17:00'));
+    const pay = await flatPay([day('2026-12-21', '09:00', '17:00', { isPaidLeave: true }), ...worked]);
+    assert.equal(pay('2026-12-21', '2026-12-27'), 57600);
+    const short = await flatPay([day('2026-12-21', '10:00', '14:00', { isPaidLeave: true })]);
+    assert.equal(short('2026-12-21', '2026-12-21'), 4800);
+});
+
+test('the daily commuting allowance is paid once a day per store', async () => {
+    const split = [day('2026-12-25', '09:00', '12:00'), day('2026-12-25', '14:00', '17:00'), day('2026-12-26', '09:00', '12:00')];
+    assert.equal((await flatPay(split, 500))('2026-12-25', '2026-12-26'), 9 * 1200 + 2 * 500);
+});
+
+test('editing the second shift of a day does not add the commuting allowance again', async t => {
+    const view = await termDashboard([day(date, '09:00', '11:00'), day(date, '13:00', '15:00')]);
+    for (const band of view.plugin.settings.storeConfigs[0].wageBands!) band.commutingAllowance = 500;
+    const grid = new Element();
+    const contentEl = new Element();
+    t.mock.method(Modal.prototype, 'open', function (this: { onOpen(): void }) {
+        Object.assign(this, { contentEl, modalEl: new Element(), titleEl: new Element() });
+        this.onOpen();
+    });
+    view.renderCalendar(grid as never);
+    grid.all().filter(el => el.classes.has('jws-shift') && el.doubleClick)[1].doubleClick();
+    contentEl.all().filter(el => el.type === 'time')[1].value = '16:00';
+    contentEl.find('dropdown').value = 'Store A';
+    await contentEl.find('mod-cta').click();
+    assert.deepEqual([view.plugin.shiftData.shifts[1].endTime, view.plugin.shiftData.shifts[1].calculatedWage], ['16:00', 3600]);
+});
+
+test('hours over 40 are paid at the rate of the day they are worked', async () => {
+    const pay = await flatPay([...['23', '24', '25', '26', '27'].map(d => day(`2026-11-${d}`, '09:00', '17:00')), day('2026-11-28', '09:00', '11:00')]);
+    assert.equal(pay('2026-11-23', '2026-11-29'), 50400 + 600);
+    const view = await termDashboard([]);
+    const flat = (wage: number) => ({ baseWage: wage, morningWage: wage, eveningWage: wage, nightWage: wage, holidayBonus: 0, commutingAllowance: 0 });
+    view.plugin.settings.storeConfigs = [1600, 1200].map((wage, i) => ({ id: `s${i}`, name: `Store ${'AB'[i]}`, aliases: [], ...flat(wage), wageBands: [{ effectiveFrom: '0000-01-01', ...flat(wage) }] }));
+    view.plugin.shiftData.shifts = [...['27', '28', '29', '30', '31'].map(d => day(`2026-07-${d}`, '09:00', '17:00')), day('2026-08-01', '09:00', '11:00', { storeName: 'Store B' })];
+    assert.equal(view['getMonthlyWage'](moment('2026-08-01'), moment('2026-08-31')), 2 * 1200 + 2 * 300);
+});
+
 // ─── Settings ─────────────────────────────────────────────────────────────────
 
 test('AI settings from before 1.9.0 survive the update', async () => {

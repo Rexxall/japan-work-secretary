@@ -41,41 +41,44 @@ export class WageCalculator {
      * employer must give, not proof it was taken; counting the shift as scheduled is the stricter reading for
      * the 28-hour check. The figures with the break deducted come back in `ifBreak`.
      * Without `breakConfirmed`, entered minutes count as confirmed and no entry as unconfirmed.
+     * `commutingPaid`: another shift that day at this store already carries the daily commuting allowance.
      */
-    public calculateShiftWage(date: string, startTime: string, endTime: string, isPaidLeave: boolean = false, customBreakMinutes?: number, storeName: string = '', breakConfirmed?: boolean): WageResult {
+    public calculateShiftWage(date: string, startTime: string, endTime: string, isPaidLeave: boolean = false, customBreakMinutes?: number, storeName: string = '', breakConfirmed?: boolean, commutingPaid = false): WageResult {
         const wageBand = getStoreWageBand(this.settings, storeName, date);
-        if (isPaidLeave) {
-            return {
-                totalHours: 8,
-                wageAmount: Math.floor(8 * Number(wageBand.baseWage)),
-                breakUnconfirmed: false,
-                requiredBreakMinutes: 0
-            };
-        }
-
         const startMoment = this.parseTime(date, startTime);
         const endMoment = this.parseTime(date, endTime);
         if (endMoment.isBefore(startMoment)) endMoment.add(1, 'day');
         const totalMinutes = endMoment.diff(startMoment, 'minutes');
 
         const required = requiredBreakMinutes(totalMinutes);
+        if (isPaidLeave) {
+            // Hourly pay times the hours scheduled that day (Ordinance for Enforcement of the Labour Standards Act, art. 25),
+            // the planned break left out. Leave saved without times keeps the 8 hours it always had.
+            const minutes = totalMinutes > 0 ? Math.max(0, totalMinutes - (customBreakMinutes ?? required)) : 8 * 60;
+            return {
+                totalHours: Math.round(minutes / 60 * 100) / 100,
+                wageAmount: Math.floor(minutes * Number(wageBand.baseWage) / 60 + 1e-9),
+                breakUnconfirmed: false,
+                requiredBreakMinutes: 0
+            };
+        }
         const entered = customBreakMinutes !== undefined && customBreakMinutes >= 0 ? customBreakMinutes : undefined;
         const confirmed = breakConfirmed ?? entered !== undefined;
         if (confirmed) {
-            return { ...this.pay(startMoment, totalMinutes, entered ?? 0, date, storeName), breakUnconfirmed: false, requiredBreakMinutes: required };
+            return { ...this.pay(startMoment, totalMinutes, entered ?? 0, date, storeName, commutingPaid), breakUnconfirmed: false, requiredBreakMinutes: required };
         }
-        const asScheduled = this.pay(startMoment, totalMinutes, 0, date, storeName);
+        const asScheduled = this.pay(startMoment, totalMinutes, 0, date, storeName, commutingPaid);
         const assumed = Math.min(entered ?? required, totalMinutes);
         return {
             ...asScheduled,
             breakUnconfirmed: assumed > 0,
             requiredBreakMinutes: required,
-            ifBreak: assumed > 0 ? { breakMinutes: assumed, ...this.pay(startMoment, totalMinutes, assumed, date, storeName) } : undefined
+            ifBreak: assumed > 0 ? { breakMinutes: assumed, ...this.pay(startMoment, totalMinutes, assumed, date, storeName, commutingPaid) } : undefined
         };
     }
 
     /** Hours and pay for a shift of `totalMinutes` from `startMoment`, with `breakMinutes` taken out of its middle. */
-    private pay(startMoment: Moment, totalMinutes: number, breakMinutes: number, date: string, storeName: string): { totalHours: number; wageAmount: number } {
+    private pay(startMoment: Moment, totalMinutes: number, breakMinutes: number, date: string, storeName: string, commutingPaid: boolean): { totalHours: number; wageAmount: number } {
         const wageBand = getStoreWageBand(this.settings, storeName, date);
         // A break longer than the shift itself would give negative hours and wages.
         breakMinutes = Math.min(breakMinutes, totalMinutes);
@@ -134,7 +137,7 @@ export class WageCalculator {
             totalWage += otPremium;
         }
 
-        totalWage += (Number(wageBand.commutingAllowance) || 0);
+        if (!commutingPaid) totalWage += (Number(wageBand.commutingAllowance) || 0);
 
         return {
             totalHours: Math.round(actualWorkingHours * 100) / 100,

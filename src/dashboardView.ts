@@ -7,10 +7,10 @@ import { isOverlongVacationNight, splitByDay } from './declaration';
 import { WageCalculator, WageResult } from './wageCalculator';
 import { HolidayUtility } from './holidayUtility';
 import { ShiftPattern, formatHM, formatHMWords, recentPatterns, shortTime, splitEarned } from './overview';
-import { ExchangeRateSnapshot, RecurringShift, Shift, ShiftTemplatePattern, getStoreColorClass, getStoreShortName, getStoreWageBand, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId, shiftFormProblem, shiftForFields, timeForField, timesFromFields } from './data';
+import { ExchangeRateSnapshot, RecurringShift, Shift, ShiftTemplatePattern, buildRecurringInstanceId, getStoreColorClass, getStoreShortName, getStoreWageBand, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId, shiftFormProblem, shiftForFields, timeForField, timesFromFields } from './data';
 import { PolicyExplanationModal } from './policyModal';
 import { appendMixedWeekNote, breakUnconfirmedText, vacationNightWarning } from './ruleNotes';
-import { expandShiftsInRange, overlappingShifts, shiftsAround } from './shiftRange';
+import { commutingAlreadyPaid, expandShiftsInRange, overlappingShifts, shiftsAround } from './shiftRange';
 import { overlapText } from './reviewModal';
 
 
@@ -436,7 +436,7 @@ export class DashboardView extends ItemView {
                 period.start,
                 period.end,
                 (start, end) => this.getShiftsInRange(start, end),
-                (shifts) => this.calculateTotalSum(shifts),
+                (start, end, count) => this.getPay(start, end, count),
                 this.plugin
             ).open();
         });
@@ -1046,7 +1046,7 @@ export class DashboardView extends ItemView {
             }
 
             const calculator = new WageCalculator(this.plugin.settings);
-            const res = calculator.calculateShiftWage(date, start, end, false, pause.minutes, store, pause.confirmed);
+            const res = calculator.calculateShiftWage(date, start, end, false, pause.minutes, store, pause.confirmed, commutingAlreadyPaid(around, this.plugin.settings, date, store));
             const newShift: Shift = {
                 id: crypto.randomUUID(),
                 date,
@@ -1435,75 +1435,60 @@ export class DashboardView extends ItemView {
     }
 
     private getMonthlyWage(start: Moment, end: Moment): number {
-        const shifts = this.getShiftsInRange(start, end);
-        return this.calculateTotalSum(shifts);
+        return this.getPay(start, end);
     }
 
     private getAnnualWage(start: Moment, end: Moment): number {
-        const allShifts = this.getShiftsInRange(start, end);
-        return this.calculateTotalSum(allShifts);
+        return this.getPay(start, end);
     }
 
-    private calculateTotalSum(shifts: Shift[]): number {
-        const dayGroups: { [key: string]: Shift[] } = {};
-        for (const s of shifts) {
-            if (!dayGroups[s.date]) dayGroups[s.date] = [];
-            dayGroups[s.date].push(s);
-        }
+    /** Pay for the days from start to end. The 40-hour week does not restart with the month, so whole weeks are read. */
+    private getPay(start: Moment, end: Moment, count: (shift: Shift) => boolean = () => true): number {
+        const shifts = this.getShiftsInRange(start.clone().startOf('isoWeek'), end.clone().endOf('isoWeek')).filter(count);
+        return this.calculateTotalSum(shifts, start.format('YYYY-MM-DD'), end.format('YYYY-MM-DD'));
+    }
 
+    /**
+     * Pay for the shifts dated from start to end. `shifts` holds the whole weeks around them: hours over 40 are paid
+     * on the day they are worked, so a week across two periods gives each its own part. Paid leave is not worked time
+     * and adds nothing to the 8 or the 40 hours (Labour Standards Act, art. 32 and 37).
+     */
+    private calculateTotalSum(shifts: Shift[], start: string, end: string): number {
+        const byDate = new Map<string, Shift[]>();
+        for (const s of shifts) byDate.set(s.date, [...(byDate.get(s.date) ?? []), s]);
+
+        const premium = Number(this.plugin.settings.overtimeRate) - 1;
+        const baseOf = (list: Shift[]) => Math.max(0, ...list.map(s => Number(getStoreWageBand(this.plugin.settings, s.storeName, s.date).baseWage)));
+        const weeks = new Map<string, { date: string, hours: number, base: number }[]>();
         let total = 0;
-        const weeklyHours: { [key: string]: number } = {};
-        const weeklyOtPaid: { [key: string]: number } = {};
-        const weeklyBaseWage: { [key: string]: number } = {};
 
-        for (const date in dayGroups) {
-            const dayShifts = dayGroups[date];
-            let dayWage = dayShifts.reduce((acc, s) => acc + s.calculatedWage, 0);
-            
-            // Daily combined overtime logic
-            const totalHours = dayShifts.reduce((acc, s) => acc + s.calculatedHours, 0);
-            let dayOtHours = 0;
-
-            if (totalHours > 8) {
-                const singleShiftMaxHours = Math.max(...dayShifts.map(s => s.calculatedHours));
-                const combinedOtHours = totalHours - 8;
-                
-                const alreadyPaidOtHours = singleShiftMaxHours > 8 ? (singleShiftMaxHours - 8) : 0;
-                const extraOtHours = combinedOtHours - alreadyPaidOtHours;
-
-                if (extraOtHours > 0) {
-                    const baseWage = Math.max(...dayShifts.map(s => Number(getStoreWageBand(this.plugin.settings, s.storeName, s.date).baseWage)));
-                    const bonus = extraOtHours * baseWage * (Number(this.plugin.settings.overtimeRate) - 1);
-                    dayWage += bonus;
-                    dayOtHours += extraOtHours;
-                }
-                dayOtHours += alreadyPaidOtHours;
+        for (const date of [...byDate.keys()].sort()) {
+            const dayShifts = byDate.get(date) ?? [];
+            const worked = dayShifts.filter(s => !s.isPaidLeave);
+            const hours = workedHours(worked);
+            if (date >= start && date <= end) {
+                total += dayShifts.reduce((sum, s) => sum + s.calculatedWage, 0);
+                // Over 8 hours in the day; a single shift over 8 already has its own premium.
+                const alreadyPaid = Math.max(0, ...worked.map(s => workedHours([s]) - 8));
+                const extra = hours - 8 - alreadyPaid;
+                if (extra > 0) total += extra * baseOf(worked) * premium;
             }
-            total += dayWage;
-
-            // Track for weekly thresholds
             const weekKey = moment(date).format('GGGG-WW'); // ISO week-year and week: a week across New Year stays one week
-            weeklyHours[weekKey] = (weeklyHours[weekKey] || 0) + totalHours;
-            weeklyOtPaid[weekKey] = (weeklyOtPaid[weekKey] || 0) + dayOtHours;
-            weeklyBaseWage[weekKey] = Math.max(weeklyBaseWage[weekKey] || 0, ...dayShifts.map(s => Number(getStoreWageBand(this.plugin.settings, s.storeName, s.date).baseWage)));
+            const week = weeks.get(weekKey) ?? [];
+            week.push({ date, hours: Math.min(hours, 8), base: baseOf(worked) }); // the hours over 8 are paid above
+            weeks.set(weekKey, week);
         }
 
-        // Apply Weekly Overtime (40h)
-        for (const weekKey in weeklyHours) {
-            const hours = weeklyHours[weekKey];
-            const otPaid = weeklyOtPaid[weekKey] || 0;
-            if (hours > 40) {
-                const remainingOver40 = hours - 40;
-                const extraWeeklyOt = remainingOver40 - otPaid; // Deduct already paid daily OT
-                if (extraWeeklyOt > 0) {
-                    const baseWage = weeklyBaseWage[weekKey] || Number(this.plugin.settings.baseWage);
-                    const bonus = extraWeeklyOt * baseWage * (Number(this.plugin.settings.overtimeRate) - 1);
-                    total += bonus;
-                }
+        for (const days of weeks.values()) {
+            let run = 0;
+            for (const { date, hours, base } of days) {
+                const over = Math.max(0, run + hours - 40) - Math.max(0, run - 40);
+                run += hours;
+                if (over > 0 && date >= start && date <= end) total += over * base * premium;
             }
         }
 
-        return Math.floor(total);
+        return Math.floor(total + 1e-6);
     }
 
     private renderTaxStrategyCard(container: HTMLElement, monthly: number, annual: number) {
@@ -1561,7 +1546,7 @@ export class DashboardView extends ItemView {
 
         // Weekly overtime (current week)
         const weekShifts = this.getShiftsInRange(moment().startOf('week'), moment().endOf('week'));
-        const totalHours = weekShifts.reduce((sum, s) => sum + s.calculatedHours, 0);
+        const totalHours = workedHours(weekShifts);
         const otItem = card.createDiv({ cls: 'jws-meter-item' });
         const otTop = otItem.createDiv({ cls: 'ap-split jws-meter-top' });
         otTop.createSpan({ text: tr('This week', '本周') });
@@ -1593,14 +1578,14 @@ class ShiftShareModal extends Modal {
     private start: Moment;
     private end: Moment;
     private getShifts: (start: Moment, end: Moment) => Shift[];
-    private calculateTotal: (shifts: Shift[]) => number;
+    private calculateTotal: (start: Moment, end: Moment, count?: (shift: Shift) => boolean) => number;
 
     constructor(
         app: App,
         start: Moment,
         end: Moment,
         getShifts: (start: Moment, end: Moment) => Shift[],
-        calculateTotal: (shifts: Shift[]) => number,
+        calculateTotal: (start: Moment, end: Moment, count?: (shift: Shift) => boolean) => number,
         private plugin: JapanWorkSecretaryPlugin
     ) {
         super(app);
@@ -1657,7 +1642,7 @@ class ShiftShareModal extends Modal {
             const shifts = this.getShifts(r.start, r.end);
             // Sample shifts are left out before the total, so the real shifts keep their overtime.
             const real = shifts.filter(shift => !shift.isSample);
-            await this.plugin.savePayNote(real, r.start.format('YYYY-MM-DD'), r.end.format('YYYY-MM-DD'), this.calculateTotal(real));
+            await this.plugin.savePayNote(real, r.start.format('YYYY-MM-DD'), r.end.format('YYYY-MM-DD'), this.calculateTotal(r.start, r.end, shift => !shift.isSample));
             this.close();
         });
         icsBtn.onClickEvent(async () => {
@@ -1691,7 +1676,7 @@ class ShiftShareModal extends Modal {
 
         const shifts = this.getShifts(start, end);
         const totalHours = shifts.reduce((sum, shift) => sum + (shift.calculatedHours || 0), 0);
-        const totalWage = this.calculateTotal(shifts);
+        const totalWage = this.calculateTotal(start, end);
         const lines = [
             `Shifts ${start.format('YYYY/MM/DD')} - ${end.format('YYYY/MM/DD')}`,
             `Total ${Math.round(totalHours * 10) / 10}h / estimated wage ¥${totalWage.toLocaleString()}`,
@@ -1922,12 +1907,17 @@ class EditShiftModal extends Modal {
 
         const readBreak = this.shift.isPaidLeave ? null : breakField(form, { minutes: this.shift.breakMinutes, confirmed: this.shift.breakConfirmed ?? this.shift.breakMinutes !== undefined }, () => updatePreview());
 
+        // The day's commuting allowance stays with an earlier shift at the same store.
+        const ownIds = [this.shift.id, this.replaces && buildRecurringInstanceId(this.replaces.id, this.shift.date)];
+        const commutingPaid = (date: string, start: string, store: string) => commutingAlreadyPaid(
+            shiftsAround(this.plugin.shiftData, this.plugin.settings, date).filter(s => !ownIds.includes(s.id) && s.startTime < start), this.plugin.settings, date, store);
+
         const preview = contentEl.createDiv({ cls: 'ap-card is-flat jws-preview' });
         const updatePreview = () => {
             const calculator = new WageCalculator(this.plugin.settings);
             const pause = readBreak?.();
             const times = timesFromFields(startInput.value, endInput.value, this.shift);
-            const res = calculator.calculateShiftWage(dateInput.value, times.start, times.end, this.shift.isPaidLeave, pause?.minutes, storeSelect.value, pause?.confirmed);
+            const res = calculator.calculateShiftWage(dateInput.value, times.start, times.end, this.shift.isPaidLeave, pause ? pause.minutes : this.shift.breakMinutes, storeSelect.value, pause?.confirmed, commutingPaid(dateInput.value, times.start, storeSelect.value));
             renderWagePreview(preview, res);
         };
         updatePreview();
@@ -1976,7 +1966,7 @@ class EditShiftModal extends Modal {
 
             if (!keepsPay) {
                 const calculator = new WageCalculator(this.plugin.settings);
-                const res = calculator.calculateShiftWage(this.shift.date, this.shift.startTime, this.shift.endTime, this.shift.isPaidLeave, this.shift.breakMinutes, this.shift.storeName, this.shift.breakConfirmed);
+                const res = calculator.calculateShiftWage(this.shift.date, this.shift.startTime, this.shift.endTime, this.shift.isPaidLeave, this.shift.breakMinutes, this.shift.storeName, this.shift.breakConfirmed, commutingPaid(this.shift.date, this.shift.startTime, this.shift.storeName));
                 this.shift.calculatedHours = res.totalHours;
                 this.shift.calculatedWage = res.wageAmount;
             }
@@ -2106,8 +2096,9 @@ class QuickAddShiftModal extends Modal {
         const updatePreview = () => {
             const calculator = new WageCalculator(this.plugin.settings);
             const pause = readBreak();
+            const around = shiftsAround(this.plugin.shiftData, this.plugin.settings, this.date);
             const times = timesFromFields(startInput.value, endInput.value);
-            const res = calculator.calculateShiftWage(this.date, times.start, times.end, false, pause.minutes, storeSelect.value, pause.confirmed);
+            const res = calculator.calculateShiftWage(this.date, times.start, times.end, false, pause.minutes, storeSelect.value, pause.confirmed, commutingAlreadyPaid(around, this.plugin.settings, this.date, storeSelect.value));
             renderWagePreview(preview, res);
 
             if (!this.getShifts) {
@@ -2195,7 +2186,7 @@ class QuickAddShiftModal extends Modal {
 
             const calculator = new WageCalculator(this.plugin.settings);
             const pause = readBreak();
-            const res = calculator.calculateShiftWage(this.date, start, end, false, pause.minutes, storeSelect.value, pause.confirmed);
+            const res = calculator.calculateShiftWage(this.date, start, end, false, pause.minutes, storeSelect.value, pause.confirmed, commutingAlreadyPaid(around, this.plugin.settings, this.date, storeSelect.value));
 
             const newShift = {
                 breakMinutes: pause.minutes,

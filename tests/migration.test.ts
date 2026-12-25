@@ -182,7 +182,7 @@ test('weekly overtime keys by ISO week-year; pay months take their own length; 7
     assert.equal((dashboard.match(/subtract\(7, 'days'\), this\.selectedDate\.clone\(\)\.add\(6, 'days'\)\);\n        const shiftsForCheck = rawShifts\.flatMap\(splitByDay\);/g) ?? []).length, 2);
     assert.match(dashboard, /this\.getShifts\(anchor\.clone\(\)\.subtract\(7, 'days'\), anchor\.clone\(\)\.add\(7, 'days'\)\)\.flatMap\(splitByDay\);/);
     assert.match(dashboard, /\} else if \(vacationDay && dayTotal > 8\) \{/, 'the 8-hour check counts the whole day');
-    assert.match(dashboard, /const real = shifts\.filter\(shift => !shift\.isSample\);\n            await this\.plugin\.savePayNote\(real, [^\n]*this\.calculateTotal\(real\)\);/);
+    assert.match(dashboard, /const real = shifts\.filter\(shift => !shift\.isSample\);\n            await this\.plugin\.savePayNote\(real, [^\n]*this\.calculateTotal\(r\.start, r\.end, shift => !shift\.isSample\)\);/);
     const main = readFileSync('src/main.ts', 'utf8');
     assert.match(main, /displayName: storeNameResolver\(this\.settings, \[\.\.\.this\.shiftData\.shifts, \.\.\.shifts\]\),/);
 });

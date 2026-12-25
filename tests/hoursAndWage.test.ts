@@ -166,3 +166,13 @@ test('exactly 28 hours stays allowed whatever the shift lengths add up to in dec
     }
     assert.deepEqual(tracker.findVacationDaysOverLimit([1, 2, 3].map(() => shift('2026-08-03', 2.67))), [], '3 × 2 h 40 is 8 h');
 });
+
+test('paid leave is paid for the hours scheduled that day, without the break', () => {
+    const calc = new WageCalculator(settings);
+    const leave = (start: string, end: string, breakMinutes?: number) => calc.calculateShiftWage('2026-10-21', start, end, true, breakMinutes, '测试店');
+    assert.deepEqual([leave('10:00', '14:00').totalHours, leave('10:00', '14:00').wageAmount], [4, 4800]);
+    assert.equal(leave('09:00', '18:00').totalHours, 8, 'the legal break of a 9-hour shift is not scheduled work');
+    assert.equal(leave('10:00', '17:00', 60).totalHours, 6);
+    assert.equal(leave('22:00', '02:00').totalHours, 4);
+    assert.equal(leave('00:00', '00:00').totalHours, 8, 'leave saved without times stays at 8 h');
+});
