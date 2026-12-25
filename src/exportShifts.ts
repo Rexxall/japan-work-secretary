@@ -128,12 +128,11 @@ function icsEscape(value: string): string {
     return value.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 }
 
-/** Local wall-clock time in Japan, written with an explicit TZID so any calendar app places it correctly. */
-function icsLocal(date: string, time: string, addDays = 0): string {
-    const d = new Date(`${date}T00:00:00Z`);
-    d.setUTCDate(d.getUTCDate() + addDays);
-    const day = d.toISOString().slice(0, 10).replace(/-/g, '');
-    return `${day}T${time.replace(':', '')}00`;
+const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
+/** Local wall-clock time in Japan, `minutes` after the date starts, so 24:00 is 00:00 of the next day. Written with a TZID by the caller. */
+function icsLocal(date: string, minutes: number): string {
+    return new Date(Date.parse(`${date}T00:00:00Z`) + minutes * 60_000).toISOString().slice(0, 19).replace(/[-:]/g, '');
 }
 
 /**
@@ -160,15 +159,17 @@ export function buildShiftsIcs(shifts: Shift[], titlePrefix: string, now: Date):
     ];
     for (const shift of sortShifts(shifts)) {
         if (shift.isPaidLeave) continue;
-        // A shift that ends at or before it starts runs past midnight.
-        const overnight = shift.endTime <= shift.startTime;
+        // A shift that ends before it starts runs past midnight, as pay counts it. One with no length gets no DTEND,
+        // because RFC 5545 wants the end after the start.
+        const start = minutesOf(shift.startTime);
+        const end = minutesOf(shift.endTime) + (shift.endTime < shift.startTime ? 1440 : 0);
         const title = titlePrefix ? `${titlePrefix}: ${shift.storeName}` : shift.storeName;
         lines.push(
             'BEGIN:VEVENT',
             `UID:jws-${shift.id}`,
             `DTSTAMP:${stamp}`,
-            `DTSTART;TZID=Asia/Tokyo:${icsLocal(shift.date, shift.startTime)}`,
-            `DTEND;TZID=Asia/Tokyo:${icsLocal(shift.date, shift.endTime, overnight ? 1 : 0)}`,
+            `DTSTART;TZID=Asia/Tokyo:${icsLocal(shift.date, start)}`,
+            ...(end > start ? [`DTEND;TZID=Asia/Tokyo:${icsLocal(shift.date, end)}`] : []),
             `SUMMARY:${icsEscape(title)}`,
             `DESCRIPTION:${icsEscape(`${Math.round((shift.calculatedHours || 0) * 100) / 100} h`)}`,
             'END:VEVENT'

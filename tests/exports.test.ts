@@ -114,3 +114,13 @@ test('saving a pay note again keeps added properties and writing above Notes', (
     assert.match(merged, /Checked against the slip on 12\/1\./);
     assert.equal((merged.match(/^estimated_pay:/gm) ?? []).length, 1);
 });
+
+test('ics: 24:00 is written as midnight of the next day, and a zero-hour shift has no end', () => {
+    const lines = (start: string, end: string) => buildShiftsIcs([shift('x', '2026-12-31', start, end, 'Store A', 7, 0)], '', new Date('2026-12-01T00:00:00Z'))
+        .split('\r\n').filter(line => /^DT(START|END);TZID/.test(line)).map(line => line.replace(';TZID=Asia/Tokyo', ''));
+    assert.deepEqual(lines('17:00', '24:00'), ['DTSTART:20261231T170000', 'DTEND:20270101T000000']);
+    assert.deepEqual(lines('17:00', '00:00'), ['DTSTART:20261231T170000', 'DTEND:20270101T000000']);
+    assert.deepEqual(lines('00:00', '24:00'), ['DTSTART:20261231T000000', 'DTEND:20270101T000000']);
+    assert.deepEqual(lines('24:00', '08:00'), ['DTSTART:20270101T000000', 'DTEND:20270101T080000']);
+    assert.deepEqual(lines('09:00', '09:00'), ['DTSTART:20261231T090000']);
+});
