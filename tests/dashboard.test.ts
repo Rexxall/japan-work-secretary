@@ -1,0 +1,145 @@
+import test, { TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { Modal, locale } from './shims/obsidian';
+import { DashboardView } from '../src/dashboardView';
+import JapanWorkSecretaryPlugin from '../src/main';
+import { Shift } from '../src/data';
+import { moment } from '../src/time';
+
+/** Only the elements used by the calendar, shift forms and time card. */
+class Element {
+    children: Element[] = [];
+    classes = new Set<string>();
+    text = '';
+    value = '';
+    type = '';
+    click!: () => Promise<void>;
+    oninput!: () => void;
+    doubleClick!: () => void;
+
+    createEl(_tag: string, options?: { cls?: string; text?: string; attr?: Record<string, string> }) {
+        const el = new Element();
+        el.addClass(...(options?.cls ?? '').split(' '));
+        el.text = options?.text ?? '';
+        el.type = options?.attr?.type ?? '';
+        el.value = options?.attr?.value ?? '';
+        this.children.push(el);
+        return el;
+    }
+    createDiv = this.createEl.bind(this, 'div');
+    createSpan = this.createEl.bind(this, 'span');
+    addClass(...names: string[]) { names.forEach(name => this.classes.add(name)); }
+    removeClass(...names: string[]) { names.forEach(name => this.classes.delete(name)); }
+    toggleClass() {}
+    setAttr() {}
+    setAttribute() {}
+    setText(text: string) { this.text = text; }
+    appendText(text: string) { this.text += text; }
+    empty() { this.children = []; this.text = ''; }
+    onClickEvent(callback: () => Promise<void>) { this.click = callback; }
+    addEventListener(name: string, callback: (event: unknown) => void) {
+        if (name === 'dblclick') this.doubleClick = () => callback({ target: { closest: () => null }, stopPropagation() {} });
+    }
+    all(): Element[] { return [this, ...this.children.flatMap(child => child.all())]; }
+    find(cls: string) { return this.all().find(el => el.classes.has(cls))!; }
+    content() { return this.all().map(el => el.text).join(' '); }
+}
+
+const date = '2026-12-12';
+const shift = (date: string, startTime: string, endTime: string): Shift => ({
+    id: date + startTime, date, startTime, endTime, storeName: 'Store A', calculatedHours: 0, calculatedWage: 0
+});
+
+async function dashboard(shifts: Shift[]) {
+    const plugin = new JapanWorkSecretaryPlugin({} as never, {} as never);
+    plugin.loadData = async () => ({ settings: { vacationPeriods: ['2026-12-07~2026-12-13'] }, data: { shifts } });
+    await plugin.loadDataStore();
+    const view = new DashboardView({} as never, plugin);
+    view.currentViewDate = view.selectedDate = moment(date);
+    view.render = () => {};
+    return view;
+}
+
+function openForm(t: TestContext, view: DashboardView, target: string) {
+    const grid = new Element();
+    const contentEl = new Element();
+    t.mock.method(Modal.prototype, 'open', function (this: { onOpen(): void }) {
+        Object.assign(this, { contentEl, modalEl: new Element(), titleEl: new Element() });
+        this.onOpen();
+    });
+    view.renderCalendar(grid as never);
+    grid.find(target).doubleClick();
+    return contentEl;
+}
+
+test('editing a loaded 24:00–00:00 shift keeps zero hours and pay', async t => {
+    const view = await dashboard([shift(date, '24:00', '00:00')]);
+    const [loaded] = view.plugin.shiftData.shifts;
+    assert.deepEqual([loaded.calculatedHours, loaded.calculatedWage], [0, 0]);
+    let saved: Shift[] = [];
+    view.plugin.saveData = async store => { saved = store.data.shifts; };
+    const form = openForm(t, view, 'jws-shift');
+    await form.find('mod-cta').click();
+    assert.equal(saved.length, 1);
+    assert.deepEqual([saved[0].calculatedHours, saved[0].calculatedWage], [0, 0]);
+    assert.deepEqual([saved[0].date, saved[0].startTime, saved[0].endTime], ['2026-12-13', '00:00', '00:00']);
+    assert.match(form.find('jws-preview').content(), /¥0.* 0 h/);
+});
+
+test('quick add shows the mixed week total alongside the overnight warning', async t => {
+    const view = await dashboard([
+        shift('2026-12-09', '09:00', '15:00'),
+        shift('2026-12-10', '09:00', '15:00'),
+        shift('2026-12-11', '09:00', '16:00')
+    ]);
+    const form = openForm(t, view, 'is-selected');
+    const [start, end] = form.all().filter(el => el.type === 'time');
+    start.value = '22:00';
+    end.value = '07:00';
+    const check = form.find('jws-peak-check');
+    try {
+        for (const [language, night, week, note] of [
+            ['en', /9 h shift is over 8 h/, /Busiest 7 days with this shift: 28 h/, /Needs checking/],
+            ['zh-CN', /这班工作 9 小时/, /最忙的 7 天.*共 28 小时/, /需核实/],
+            ['ja', /この勤務は9時間/, /7日間.*合計は28:00/, /ご確認ください/]
+        ] as const) {
+            locale.language = language;
+            end.oninput();
+            assert.match(check.content(), night);
+            assert.match(check.content(), week);
+            assert.match(check.content(), note);
+            assert.deepEqual([...check.classes].filter(c => c.startsWith('is-')), ['is-danger']);
+        }
+    } finally {
+        locale.language = 'en';
+    }
+
+    // The first nine hours also put the calendar day over 8 h.
+    view.plugin.shiftData.shifts = [];
+    start.value = '15:00';
+    end.value = '02:00';
+    end.oninput();
+    assert.match(check.content(), /9 h that day is over 8 h/);
+    assert.match(check.content(), /11 h shift is over 8 h/);
+    assert.match(check.content(), /Busiest 7 days with this shift: 11 h/);
+    assert.match(check.content(), /Needs checking/);
+});
+
+test('time card distinguishes overnight shift excess from calendar day excess', async () => {
+    const view = await dashboard([{ ...shift(date, '15:00', '02:00'), breakMinutes: 0, breakConfirmed: true }]);
+    try {
+        for (const [language, night, day] of [
+            ['en', /Shift.*3:00/, /Daily total.*1:00/],
+            ['zh-CN', /单班.*3:00/, /当天累计.*1:00/],
+            ['ja', /この勤務.*3:00/, /12\/12の合計.*1:00/]
+        ] as const) {
+            locale.language = language;
+            const card = new Element();
+            view['renderTimeCard'](card as never, 0, view.plugin.shiftData.shifts);
+            assert.match(card.find('jws-tc-stamp').content(), night);
+            assert.match(card.find('jws-tc-answer').content(), day);
+        }
+    } finally {
+        locale.language = 'en';
+    }
+});

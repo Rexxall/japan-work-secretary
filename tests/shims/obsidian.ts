@@ -13,9 +13,23 @@ export function requestUrl(request: { url: string; method: string; headers: Reco
     return Promise.resolve(net.handler(request));
 }
 export const Platform = { isDesktopApp: false };
-/** Lets modules that define a modal load; tests only call their plain functions. */
+/** Base classes for loading the plugin and its views without the app. */
+export class Plugin {
+    constructor(public app?: unknown) {}
+}
+export class PluginSettingTab {}
+export class SettingPage {}
+export class ItemView {}
+// Imported by the plugin, unused by the dashboard tests.
+export class BasesView {}
+export const apiVersion = undefined;
+export const Keymap = {}, Menu = undefined, Setting = undefined, SecretComponent = undefined;
+export const parsePropertyId = undefined, requireApiVersion = undefined, setIcon = undefined;
+export const arrayBufferToBase64 = undefined, normalizePath = undefined;
 export class Modal {
     constructor(public app?: unknown) {}
+    open() {}
+    close() {}
 }
 
 /** Notices are not shown in tests. */

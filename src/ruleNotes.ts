@@ -16,9 +16,9 @@ export function vacationNightWarning(hours: number): string {
 
 /** The official page does not say how a week that crosses into the long vacation is counted. */
 export function appendMixedWeekNote(el: HTMLElement) {
-    el.createEl('strong', { text: tr('Needs checking. ', '需核实：') });
-    el.appendText(tr('These 7 days mix term days and the long vacation, and the official page does not say how such a week is counted. Until it does, every hour counts toward 28 h. ', '这 7 天学期日和长假混在一起，官方页面没写这种周怎么算。在拿到依据前，全部工时都算进 28 小时。'));
-    el.createEl('a', { text: tr('Official rule', '官方规定'), href: ISA_STUDENT_WORK_URL, attr: { target: '_blank', rel: 'noopener' } });
+    el.createEl('strong', { text: tr('Needs checking. ', '需核实：', 'ご確認ください。') });
+    el.appendText(tr('These 7 days mix term days and the long vacation, and the official page does not say how such a week is counted. Until it does, every hour counts toward 28 h. ', '这 7 天学期日和长假混在一起，官方页面没写这种周怎么算。在拿到依据前，全部工时都算进 28 小时。', 'この7日間には授業期間と長期休業期間の両方が含まれます。公式ページにはこの場合の計算方法が明記されていないため、すべての勤務時間を週28時間の上限に算入しています。'));
+    el.createEl('a', { text: tr('Official rule', '官方规定', '公式ページ'), href: ISA_STUDENT_WORK_URL, attr: { target: '_blank', rel: 'noopener' } });
 }
 
 /** One line under a wage preview: hours and pay if the unconfirmed break was taken. */

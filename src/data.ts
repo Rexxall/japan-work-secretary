@@ -317,6 +317,7 @@ export function shiftForFields(date: string, start: string, end: string): { date
 
 /** Two midnight fields mean a full day unless editing a saved zero-hour midnight shift. */
 export function timesFromFields(start: string, end: string, saved?: Pick<Shift, 'startTime' | 'endTime'>): { start: string; end: string } {
-    const wasZero = !!saved && saved.startTime === saved.endTime && timeForField(saved.startTime) === '00:00';
+    const wasZero = !!saved && timeForField(saved.startTime) === '00:00'
+        && (saved.startTime === saved.endTime || (saved.startTime === '24:00' && saved.endTime === '00:00'));
     return start === '00:00' && end === '00:00' && !wasZero ? { start, end: '24:00' } : { start, end };
 }

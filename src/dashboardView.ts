@@ -655,9 +655,19 @@ export class DashboardView extends ItemView {
         // Over 28 h is the bigger problem and is what the card shows then.
         const dayLimited = vacationDay && !over && (dayHours > 8 || 8 - dayHours <= result.remainingHours);
         const left = dayLimited ? Math.abs(8 - dayHours) : over ? result.totalHoursLast7Days - 28 : result.remainingHours;
-        if (night && !over && !dayOver) {
+        if (night && !over) {
             const excess = formatHM(night.calculatedHours - HoursTracker.VACATION_DAILY_MAX);
-            main.createDiv({ cls: 'jws-tc-stamp', text: tr(`Over ${excess}`, `超 ${excess}`, `${excess}超過`) });
+            main.createDiv({ cls: 'jws-tc-stamp', text: dayOver
+                ? tr(`Shift ${excess} over`, `单班超 ${excess}`, `この勤務：${excess}超過`)
+                : tr(`Over ${excess}`, `超 ${excess}`, `${excess}超過`) });
+            if (dayOver) card.createDiv({
+                cls: 'jws-tc-answer',
+                text: tr(
+                    `${day} · Daily total ${formatHM(dayHours)} (${formatHM(left)} over 8 h)`,
+                    `${day} 当天累计 ${formatHM(dayHours)}，超出 ${formatHM(left)}。`,
+                    `${this.selectedDate.format('M/D')}の合計 ${formatHM(dayHours)}（${formatHM(left)}超過）`
+                )
+            });
         } else if (dayLimited) {
             main.createDiv({ cls: 'jws-tc-stamp', text: dayOver ? tr(`Over ${formatHM(left)}`, `超 ${formatHM(left)}`) : tr(`${formatHM(left)} left`, `还剩 ${formatHM(left)}`) });
             card.createDiv({
@@ -2139,25 +2149,27 @@ class QuickAddShiftModal extends Modal {
             const text = check.createDiv();
             const vacationDay = tracker.isVacationDay(this.date);
             const nightOver = isOverlongVacationNight(candidate, tracker);
+            const showWeek = !vacationDay || (result.mixesVacation && (nightOver || dayTotal <= 8));
+            let danger = result.isOverLimit || nightOver;
             if (result.isOverLimit) {
-                check.addClass('is-danger');
                 text.createEl('strong', { text: tr(`This makes ${result.totalHoursLast7Days} h in ${range}.`, `这样 ${range} 共 ${result.totalHoursLast7Days} 小时。`) });
                 text.appendText(tr(' That is over 28 h in 7 days. ', '这样 7 天内会超过 28 小时。'));
-                if (result.mixesVacation) appendMixedWeekNote(text);
             } else if (vacationDay && dayTotal > 8) {
-                check.addClass('is-danger');
-                text.appendText(tr(`Long-break day: ${dayTotal} h that day is over 8 h.`, `长假日：当天共 ${dayTotal} 小时，超过 8 小时。`));
-            } else if (nightOver) {
-                check.addClass('is-danger');
-            } else if (vacationDay && !result.mixesVacation) {
-                check.addClass('is-good');
+                danger = true;
+                text.createDiv({ text: tr(`Long-break day: ${dayTotal} h that day is over 8 h.`, `长假日：当天共 ${dayTotal} 小时，超过 8 小时。`, `長期休業中のこの日の勤務時間は合計${dayTotal}時間で、8時間を超えています。`) });
+            } else if (!showWeek && !nightOver) {
                 text.appendText(tr('Long-break day: up to 8 h per day.', '长假日：每天最多 8 小时。'));
-            } else {
-                check.addClass(result.totalHoursLast7Days / 28 >= 0.85 ? 'is-warn' : 'is-good');
-                text.appendText(tr(`Busiest 7 days with this shift: ${formatHMWords(result.totalHoursLast7Days, false)} in ${range} (${formatHMWords(result.remainingHours, false)} left). `, `加上这班，最忙的 7 天（${range}）共 ${formatHMWords(result.totalHoursLast7Days, true)}，还剩 ${formatHMWords(result.remainingHours, true)}。`));
-                if (result.mixesVacation) appendMixedWeekNote(text);
             }
+            if (!result.isOverLimit && showWeek) {
+                text.appendText(tr(
+                    `Busiest 7 days with this shift: ${formatHMWords(result.totalHoursLast7Days, false)} in ${range} (${formatHMWords(result.remainingHours, false)} left). `,
+                    `加上这班，最忙的 7 天（${range}）共 ${formatHMWords(result.totalHoursLast7Days, true)}，还剩 ${formatHMWords(result.remainingHours, true)}。`,
+                    `この勤務を含めると、勤務時間が最も長い7日間（${range}）の合計は${formatHM(result.totalHoursLast7Days)}です（残り${formatHM(result.remainingHours)}）。`
+                ));
+            }
+            if (result.mixesVacation && (result.isOverLimit || showWeek)) appendMixedWeekNote(text);
             if (nightOver) text.createDiv({ text: vacationNightWarning(candidate.calculatedHours) });
+            check.addClass(danger ? 'is-danger' : showWeek && result.totalHoursLast7Days / 28 >= 0.85 ? 'is-warn' : 'is-good');
             saveBtn?.setText(result.isOverLimit ? tr('Save anyway', '仍然保存') : tr('Save', '保存'));
             paintChips();
         };
