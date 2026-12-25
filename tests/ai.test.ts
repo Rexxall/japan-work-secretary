@@ -100,8 +100,8 @@ test('sample shifts are never synced to the calendar', () => {
     assert.deepEqual(synced.map(s => s.id), ['a']);
 });
 
-// The prompt 1.9.2 sent for the text "x" with the default store on 2026-12-10. With no roster names it must not change.
-const PROMPT_1_9_2 = "\n    You extract part-time shift schedules from a message, a table or a photo of a roster.\n    Known stores and aliases:\n    - \"Store A\" aliases: \"Store A\", \"A\"\n\n    Output a JSON object {\"shifts\": [ … ]} whose items have these string keys:\n    - \"date\": \"YYYY-MM-DD\". If the year is missing, assume 2026.\n    - \"startTime\": \"HH:mm\", 24-hour.\n    - \"endTime\": \"HH:mm\", 24-hour.\n    - \"storeName\": one of the known store names above.\n\n    Example:\n    {\"shifts\": [{ \"date\": \"2026-03-21\", \"startTime\": \"17:00\", \"endTime\": \"20:45\", \"storeName\": \"Store A\" }]}\n\n    Output only the JSON, without code fences. If there are no shifts, output {\"shifts\": []}.\n    ";
+// The prompt sent for the text "x" with the default store on 2026-12-10. Roster names only add to it.
+const BASE_PROMPT = "\n    You extract part-time shift schedules from a message, a table or a photo of a roster.\n    Known stores and aliases:\n    - \"Store A\" aliases: \"Store A\", \"A\"\n\n    Output a JSON object {\"shifts\": [ … ]} whose items have these string keys:\n    - \"date\": \"YYYY-MM-DD\". Today is 2026-12-10. If the year is missing, use the year that puts the date closest to today: in December, a January date is next year. If a weekday is written, it must match.\n    - \"startTime\": \"HH:mm\", 24-hour.\n    - \"endTime\": \"HH:mm\", 24-hour.\n    - \"storeName\": one of the known store names above.\n\n    Example:\n    {\"shifts\": [{ \"date\": \"2026-12-10\", \"startTime\": \"17:00\", \"endTime\": \"20:45\", \"storeName\": \"Store A\" }]}\n\n    Output only the JSON, without code fences. If there are no shifts, output {\"shifts\": []}.\n    ";
 const NOW = new Date('2026-12-10T00:00:00+09:00');
 
 async function sentPrompt(names?: string[], answer = '{"shifts":[]}') {
@@ -113,10 +113,10 @@ async function sentPrompt(names?: string[], answer = '{"shifts":[]}') {
     return { content: (JSON.parse(body) as { messages: { content: string }[] }).messages[0].content, drafts };
 }
 
-test('without roster names the prompt is the one 1.9.2 sent, word for word', async () => {
-    assert.equal((await sentPrompt()).content, `${PROMPT_1_9_2}\n\nHere is the text to parse:\n\nx`);
-    assert.equal((await sentPrompt([])).content, `${PROMPT_1_9_2}\n\nHere is the text to parse:\n\nx`);
-    assert.equal((await sentPrompt(splitRosterNames(' , \n'))).content, `${PROMPT_1_9_2}\n\nHere is the text to parse:\n\nx`);
+test('without roster names the prompt is the base one, word for word, with today for a missing year', async () => {
+    assert.equal((await sentPrompt()).content, `${BASE_PROMPT}\n\nHere is the text to parse:\n\nx`);
+    assert.equal((await sentPrompt([])).content, `${BASE_PROMPT}\n\nHere is the text to parse:\n\nx`);
+    assert.equal((await sentPrompt(splitRosterNames(' , \n'))).content, `${BASE_PROMPT}\n\nHere is the text to parse:\n\nx`);
     // The setting starts empty, and settings saved before it existed (no field at all) read as no names.
     assert.match(readFileSync('src/settings.ts', 'utf8'), /\n\trosterNames: '',\n/);
     assert.deepEqual(splitRosterNames(''), []);
@@ -131,7 +131,7 @@ test('without roster names a name in the reply is dropped, so the review looks a
 
 test('roster names go into the prompt with the matched-name key and the past-midnight rule', async () => {
     const { content, drafts } = await sentPrompt(splitRosterNames('李, リ、Li'), '{"shifts":[{"date":"2026-12-12","startTime":"22:00","endTime":"25:00","storeName":"A","matchedName":"李"}]}');
-    assert.ok(content.startsWith(PROMPT_1_9_2));
+    assert.ok(content.startsWith(BASE_PROMPT));
     assert.match(content, /"李", "リ", "Li"/);
     assert.match(content, /"matchedName"/);
     assert.match(content, /25:00/);

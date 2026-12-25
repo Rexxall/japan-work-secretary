@@ -158,6 +158,11 @@ export class AIParser {
     `;
     }
 
+    private get today(): string {
+        const pad = (n: number) => String(n).padStart(2, '0');
+        return `${this.now.getFullYear()}-${pad(this.now.getMonth() + 1)}-${pad(this.now.getDate())}`;
+    }
+
     private get basePrompt(): string {
         const storeLines = this.storeConfigs.map(store =>
             `- "${store.name}" aliases: ${store.aliases.map(alias => `"${alias}"`).join(', ')}`
@@ -169,13 +174,13 @@ export class AIParser {
     ${storeLines}
 
     Output a JSON object {"shifts": [ … ]} whose items have these string keys:
-    - "date": "YYYY-MM-DD". If the year is missing, assume ${this.now.getFullYear()}.
+    - "date": "YYYY-MM-DD". Today is ${this.today}. If the year is missing, use the year that puts the date closest to today: in December, a January date is next year. If a weekday is written, it must match.
     - "startTime": "HH:mm", 24-hour.
     - "endTime": "HH:mm", 24-hour.
     - "storeName": one of the known store names above.
 
     Example:
-    {"shifts": [{ "date": "${this.now.getFullYear()}-03-21", "startTime": "17:00", "endTime": "20:45", "storeName": "${this.storeConfigs[0]?.name || 'Store A'}" }]}
+    {"shifts": [{ "date": "${this.today}", "startTime": "17:00", "endTime": "20:45", "storeName": "${this.storeConfigs[0]?.name || 'Store A'}" }]}
 
     Output only the JSON, without code fences. If there are no shifts, output {"shifts": []}.
     `;
