@@ -106,7 +106,7 @@ Double-click a day or press **Add shift**. Your usual shifts sit above the form 
 
 <img src="docs/screenshots/read-shifts.jpg" width="900" alt="Check list of three shifts read from selected text: hours and pay on each row, one row with its hours after the break, and two rows that would go over 28 hours in 7 days">
 
-*Shifts the AI found open in a check list. Fix a date or time, untick a row, see which rows would break the 28-hour rule. Nothing is saved until you press Save.*
+*Shifts the AI found open in a check list. Fix a date or time, untick a row, see which rows would break the 28-hour rule, weekly shifts included. A row that overlaps a shift you already have at the same store starts unticked, so you choose; nothing is deleted. Nothing is saved until you press Save.*
 
 - **Progress, Cancel and Retry.** While a roster is read, a notice shows the step; *Cancel* drops the reply. On failure it says why (no key, key rejected, out of balance, model not found, no reply in time) and offers *Retry*, or *Open settings* when the key is missing or rejected.
 - With several images, the ones that worked still reach the check list; the notice names the ones that did not.

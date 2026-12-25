@@ -2,7 +2,7 @@ import { ItemView, WorkspaceLeaf, Notice, Menu, requestUrl, Modal, App, Platform
 import { moment, Moment } from './time';
 import { isZh, tr } from './i18n';
 import JapanWorkSecretaryPlugin, { errorMessage } from './main';
-import { HoursTracker, parseVacationPeriods } from './hoursTracker';
+import { HoursTracker, parseVacationPeriods, workedHours } from './hoursTracker';
 import { isOverlongVacationNight, splitByDay } from './declaration';
 import { WageCalculator, WageResult } from './wageCalculator';
 import { HolidayUtility } from './holidayUtility';
@@ -10,7 +10,8 @@ import { ShiftPattern, formatHM, formatHMWords, recentPatterns, shortTime, split
 import { ExchangeRateSnapshot, RecurringShift, Shift, ShiftTemplatePattern, getStoreColorClass, getStoreShortName, getStoreWageBand, knowsStore, normalizeStoreConfigs, parseRecurringInstanceId, shiftFormProblem, shiftForFields, timeForField, timesFromFields } from './data';
 import { PolicyExplanationModal } from './policyModal';
 import { appendMixedWeekNote, breakUnconfirmedText, vacationNightWarning } from './ruleNotes';
-import { expandShiftsInRange } from './shiftRange';
+import { expandShiftsInRange, overlappingShifts, shiftsAround } from './shiftRange';
+import { overlapText } from './reviewModal';
 
 
 export const DASHBOARD_VIEW_TYPE = 'japan-work-dashboard-view';
@@ -649,7 +650,7 @@ export class DashboardView extends ItemView {
         // A long-vacation day follows the 8-hour day, not the 28-hour week: the answer is what that day can still take.
         const vacationDay = tracker.isVacationDay(selected);
         // Night shifts count on the day each part was worked, as on the hours sheet.
-        const dayHours = shiftsForCheck.filter(s => s.date === selected && !s.isPaidLeave).reduce((sum, s) => sum + (s.calculatedHours || 0), 0);
+        const dayHours = workedHours(shiftsForCheck.filter(s => s.date === selected));
         const dayOver = vacationDay && dayHours > 8;
         // A week that is not all vacation still has its 28 hours: the day can take the smaller of the two.
         // Over 28 h is the bigger problem and is what the card shows then.
@@ -1037,12 +1038,10 @@ export class DashboardView extends ItemView {
             const store = storeSelect.value;
             const pause = readBreak();
 
-            const hasOverlap = this.plugin.shiftData.shifts.some(s => {
-                if (s.date !== date) return false;
-                return (start < s.endTime) && (end > s.startTime);
-            });
-            if (hasOverlap) {
-                new Notice(tr('This overlaps an existing shift on the same day.', '和当天已有的班次时间重叠。'));
+            const around = shiftsAround(this.plugin.shiftData, this.plugin.settings, date);
+            const [clash] = overlappingShifts(around, { date, startTime: start, endTime: end });
+            if (clash) {
+                new Notice(overlapText(clash));
                 return;
             }
 
@@ -2118,12 +2117,15 @@ class QuickAddShiftModal extends Modal {
             const anchor = moment(this.date, 'YYYY-MM-DD');
             const tracker = new HoursTracker(parseVacationPeriods(this.plugin.settings.vacationPeriods || []));
             // Split at midnight, from the day before the earliest week, as the time card and the hours sheet count.
-            const existing = this.getShifts(anchor.clone().subtract(7, 'days'), anchor.clone().add(6, 'days')).flatMap(splitByDay);
+            // A night shift is also worked the next day, whose own seven days reach one day further.
+            const existing = this.getShifts(anchor.clone().subtract(7, 'days'), anchor.clone().add(7, 'days')).flatMap(splitByDay);
             const candidate = { id: 'candidate', date: this.date, startTime: times.start, endTime: times.end, storeName: storeSelect.value, calculatedHours: res.totalHours, calculatedWage: res.wageAmount } as Shift;
-            const withCandidate = [...existing, ...splitByDay(candidate)];
-            const result = tracker.checkPeak7DayWindow(withCandidate, this.date);
+            const pieces = splitByDay(candidate);
+            const withCandidate = [...existing, ...pieces];
+            const result = tracker.checkPeakAroundDates(withCandidate, pieces.map(piece => piece.date));
             // The whole day with this shift, other shifts that day included.
-            const dayTotal = Math.round(withCandidate.filter(s => s.date === this.date && !s.isPaidLeave).reduce((sum, s) => sum + (s.calculatedHours || 0), 0) * 100) / 100;
+            const dayTotal = Math.round(workedHours(withCandidate.filter(s => s.date === this.date)) * 100) / 100;
+            const nextDayOver = tracker.findVacationDaysOverLimit(withCandidate).find(day => day.date !== this.date && pieces.some(piece => piece.date === day.date));
             const range = `${moment(result.peakWindowStart).format('M/D')}–${moment(result.peakWindowEnd).format('M/D')}`;
             check.empty();
             check.removeClass('is-good', 'is-warn', 'is-danger');
@@ -2131,7 +2133,7 @@ class QuickAddShiftModal extends Modal {
             const vacationDay = tracker.isVacationDay(this.date);
             const nightOver = isOverlongVacationNight(candidate, tracker);
             const showWeek = !vacationDay || (result.mixesVacation && (nightOver || dayTotal <= 8));
-            let danger = result.isOverLimit || nightOver;
+            let danger = result.isOverLimit || nightOver || !!nextDayOver;
             if (result.isOverLimit) {
                 text.createEl('strong', { text: tr(`This makes ${result.totalHoursLast7Days} h in ${range}.`, `这样 ${range} 共 ${result.totalHoursLast7Days} 小时。`) });
                 text.appendText(tr(' That is over 28 h in 7 days. ', '这样 7 天内会超过 28 小时。'));
@@ -2150,6 +2152,10 @@ class QuickAddShiftModal extends Modal {
             }
             if (result.mixesVacation && (result.isOverLimit || showWeek)) appendMixedWeekNote(text);
             if (nightOver) text.createDiv({ text: vacationNightWarning(candidate.calculatedHours) });
+            if (nextDayOver) {
+                const next = moment(nextDayOver.date).format('M/D');
+                text.createDiv({ text: tr(`Long-break day ${next}: ${nextDayOver.hours} h that day is over 8 h.`, `长假日 ${next}：当天共 ${nextDayOver.hours} 小时，超过 8 小时。`, `長期休業中の${next}の勤務時間は合計${nextDayOver.hours}時間で、8時間を超えています。`) });
+            }
             check.addClass(danger ? 'is-danger' : showWeek && result.totalHoursLast7Days / 28 >= 0.85 ? 'is-warn' : 'is-good');
             saveBtn?.setText(result.isOverLimit ? tr('Save anyway', '仍然保存') : tr('Save', '保存'));
             paintChips();
@@ -2180,14 +2186,11 @@ class QuickAddShiftModal extends Modal {
             }
             this.date = dateInput.value;
 
-            const hasOverlap = this.plugin.shiftData.shifts.some((s: Shift) => {
-                if (s.date !== this.date) return false;
-                return (start < s.endTime) && (end > s.startTime);
-            });
-
-            if (hasOverlap) {
-                 new Notice(tr('This overlaps an existing shift on the same day.', '和当天已有的班次时间重叠。'));
-                 return;
+            const around = shiftsAround(this.plugin.shiftData, this.plugin.settings, this.date);
+            const [clash] = overlappingShifts(around, { date: this.date, startTime: start, endTime: end });
+            if (clash) {
+                new Notice(overlapText(clash));
+                return;
             }
 
             const calculator = new WageCalculator(this.plugin.settings);

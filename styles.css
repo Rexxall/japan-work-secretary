@@ -951,7 +951,7 @@
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-m);
 }
-.jws-review-modal .jws-review-row.is-off { opacity: 0.55; }
+.jws-review-modal .jws-review-row.is-off:not(.is-clash) { opacity: 0.55; }
 .jws-review-modal .jws-review-fields { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1.4fr; gap: var(--size-4-1); }
 .jws-review-modal .jws-review-fields :is(input, select) { width: 100%; min-width: 0; }
 .jws-review-modal .jws-review-info { grid-column: 2; display: flex; flex-wrap: wrap; gap: var(--size-4-2); align-items: center; font-size: var(--font-ui-small); color: var(--text-muted); }

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { Modal, locale } from './shims/obsidian';
 import { DashboardView } from '../src/dashboardView';
 import JapanWorkSecretaryPlugin from '../src/main';
+import { ParsedShiftDraft } from '../src/aiParser';
+import { ShiftReviewModal } from '../src/reviewModal';
 import { JapanWorkSecretarySettingTab } from '../src/settings';
 import { Shift } from '../src/data';
 import { moment } from '../src/time';
@@ -160,6 +162,77 @@ async function termDashboard(shifts: Shift[], on = date) {
     return view;
 }
 
+function quickAdd(t: TestContext, view: DashboardView, startTime: string, endTime: string) {
+    const form = openForm(t, view, 'is-selected');
+    const [start, end] = form.all().filter(el => el.type === 'time');
+    start.value = startTime;
+    end.value = endTime;
+    end.oninput();
+    return { check: form.find('jws-peak-check'), save: form.find('mod-cta') };
+}
+
+function review(view: DashboardView, drafts: ParsedShiftDraft[]) {
+    const modal = new ShiftReviewModal({} as never, view.plugin, drafts, 'x', async () => {});
+    const contentEl = new Element();
+    Object.assign(modal, { contentEl, modalEl: new Element(), setTitle() {}, close() {} });
+    modal.onOpen();
+    return contentEl.all().filter(el => el.classes.has('jws-review-row')).map(row => ({ text: row.find('jws-review-info').content(), ticked: !row.classes.has('is-off') }));
+}
+const draft = (d: string, startTime: string, endTime: string, storeName = 'Store A'): ParsedShiftDraft => ({ date: d, startTime, endTime, storeName });
+
+test('the roster check counts weekly shifts toward the 28 hours', async () => {
+    const view = await termDashboard([]);
+    view.plugin.shiftData.recurringShifts = [1, 2, 3, 4, 5].map(d => weekly(d, '17:00', '22:00'));
+    assert.match(review(view, [draft('2026-11-14', '09:00', '15:00')])[0].text, /31 h in 7 days/);
+    // A roster row that is the weekly shift itself is one shift, also with midnight written the other way.
+    view.plugin.shiftData.recurringShifts = [1, 2, 3, 4].map(d => weekly(d, '17:00', '00:00'));
+    const [same] = review(view, [draft('2026-11-12', '17:00', '24:00')]);
+    assert.doesNotMatch(same.text, /in 7 days|Overlaps/);
+    assert.equal(same.ticked, true);
+});
+
+test('the roster check splits a night shift at midnight', async () => {
+    const view = await termDashboard([...['21', '22', '23', '24'].map(d => day(`2026-12-${d}`, '09:00', '15:00')), day('2026-12-26', '09:00', '12:00')]);
+    assert.match(review(view, [draft('2026-12-19', '22:00', '02:00')])[0].text, /29 h in 7 days/);
+    // In the long vacation the shift itself is over 8 h, though neither calendar day is.
+    view.plugin.settings.vacationPeriods = ['2026-12-07~2026-12-13'];
+    assert.match(review(view, [draft('2026-12-08', '18:00', '04:00')])[0].text, /Over 8 h/);
+});
+
+test('a roster row that overlaps a saved shift at the same store is flagged and left for the user to choose', async () => {
+    const view = await termDashboard([day('2026-12-18', '17:00', '21:00')]);
+    const [changed] = review(view, [draft('2026-12-18', '16:00', '22:00')]);
+    assert.match(changed.text, /Overlaps 12\/18 17:00–21:00/);
+    assert.equal(changed.ticked, false);
+    assert.deepEqual(timesOf(view), ['2026-12-18 17:00-21:00'], 'nothing is deleted');
+    // Back to back is no overlap.
+    assert.deepEqual(review(view, [draft('2026-12-18', '21:00', '23:00')]).map(r => [r.ticked, /Overlaps/.test(r.text)]), [[true, false]]);
+    // The night before runs into the morning; a weekly shift counts too.
+    view.plugin.shiftData.shifts = [day('2026-12-17', '22:00', '06:00')];
+    view.plugin.shiftData.recurringShifts = [weekly(6, '17:00', '22:00')];
+    const rows = review(view, [draft('2026-12-18', '05:00', '09:00'), draft('2026-12-19', '18:00', '21:00')]);
+    assert.match(rows[0].text, /Overlaps 12\/17 22:00–06:00/);
+    assert.match(rows[1].text, /Overlaps 12\/19 17:00–22:00/);
+});
+
+test('a saved shift under an alias is still the same store', async () => {
+    const view = await termDashboard([day('2026-12-18', '17:00', '21:00', { storeName: 'A' })]);
+    assert.equal(review(view, [draft('2026-12-18', '18:00', '22:00')])[0].ticked, false);
+    // Another store at the same time is a clash to see, not the same shift read twice.
+    const [other] = review(view, [draft('2026-12-18', '18:00', '22:00', 'Store B')]);
+    assert.match(other.text, /Overlaps/);
+    assert.equal(other.ticked, true);
+});
+
+test('a roster row far from today asks to check the year', async () => {
+    const view = await termDashboard([]);
+    const far = moment().subtract(11, 'months').format('YYYY-MM-DD');
+    const near = moment().add(10, 'days').format('YYYY-MM-DD');
+    const rows = review(view, [draft(far, '17:00', '22:00'), draft(near, '17:00', '22:00')]);
+    assert.match(rows[0].text, /Check the year/);
+    assert.doesNotMatch(rows[1].text, /Check the year/);
+});
+
 test('opening a weekly shift and closing it changes nothing; saving replaces that one day', async t => {
     const view = await termDashboard([]);
     let writes = 0;
@@ -175,6 +248,49 @@ test('opening a weekly shift and closing it changes nothing; saving replaces tha
     assert.deepEqual([saved.startTime, saved.endTime, saved.calculatedHours], ['17:00', '22:00', 5]);
     assert.deepEqual(view.plugin.shiftData.recurringShifts[0].exceptions, [saved.date]);
     assert.equal(view.getShiftsInRange(moment(saved.date), moment(saved.date)).length, 1);
+});
+
+test('adding a night shift checks the 7 days that start the next morning', async t => {
+    const view = await termDashboard([...['21', '22', '23', '24'].map(d => day(`2026-12-${d}`, '09:00', '15:00')), day('2026-12-26', '09:00', '12:00')], '2026-12-19');
+    const { check } = quickAdd(t, view, '22:00', '02:00');
+    assert.match(check.content(), /29 h in 12\/20–12\/26/);
+    assert.ok(check.classes.has('is-danger'));
+});
+
+test('adding a night shift checks the 8 hours of a long-vacation next day', async t => {
+    const view = await termDashboard([day('2026-12-20', '09:00', '16:00')], '2026-12-19');
+    view.plugin.settings.vacationPeriods = ['2026-12-19~2027-01-06'];
+    const { check } = quickAdd(t, view, '22:00', '02:00');
+    assert.match(check.content(), /12\/20.*9 h/);
+    assert.ok(check.classes.has('is-danger'));
+});
+
+test('six shifts of 4 h 40 are exactly 28 hours, not over; one more minute is', async t => {
+    const view = await termDashboard(['21', '22', '23', '24', '25'].map(d => day(`2026-12-${d}`, '09:00', '13:40')), '2026-12-26');
+    const exact = quickAdd(t, view, '09:00', '13:40');
+    assert.doesNotMatch(exact.check.content(), /over 28 h/);
+    assert.equal(exact.save.text, 'Save');
+    const over = quickAdd(t, view, '09:00', '13:41');
+    assert.match(over.check.content(), /over 28 h/);
+});
+
+test('a shift that overlaps a night shift or a weekly shift is not saved', async t => {
+    for (const [saved, rules, start, end] of [
+        [[day(date, '22:00', '06:00')], [], '23:00', '03:00'],
+        [[day('2026-12-11', '22:00', '06:00')], [], '05:00', '09:00'],
+        [[day('2026-12-13', '00:00', '05:00')], [], '22:00', '02:00'],
+        [[], [weekly(6, '17:00', '22:00')], '18:00', '21:00']
+    ] as [Shift[], ReturnType<typeof weekly>[], string, string][]) {
+        const before = saved.length;
+        const view = await termDashboard(saved);
+        view.plugin.shiftData.recurringShifts = rules;
+        const { save } = quickAdd(t, view, start, end);
+        await save.click();
+        assert.equal(view.plugin.shiftData.shifts.length, before, `${start}-${end}`);
+    }
+    const free = await termDashboard([day('2026-12-11', '22:00', '06:00')]);
+    await quickAdd(t, free, '06:00', '10:00').save.click();
+    assert.equal(free.plugin.shiftData.shifts.length, 2, 'starting as the night shift ends is fine');
 });
 
 // ─── Settings ─────────────────────────────────────────────────────────────────

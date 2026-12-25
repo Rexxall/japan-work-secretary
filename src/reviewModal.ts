@@ -3,7 +3,10 @@ import { tr } from './i18n';
 import type JapanWorkSecretaryPlugin from './main';
 import { ParsedShiftDraft, isRosterNameMatch, sameMomentKey, shiftTimeProblem, splitRosterNames } from './aiParser';
 import { Shift, normalizeStoreConfigs } from './data';
+import { isOverlongVacationNight, splitByDay } from './declaration';
 import { HoursTracker, parseVacationPeriods } from './hoursTracker';
+import { expandShiftsInRange, overlappingShifts, sameStore, shiftsAround } from './shiftRange';
+import { moment } from './time';
 import { WageCalculator } from './wageCalculator';
 import { breakUnconfirmedText } from './ruleNotes';
 
@@ -32,6 +35,12 @@ export function noShiftsMessage(names: string[]): string {
     return tr(`No shifts found for ${names.join(', ')}. Check that “My name on the roster” is written the way the roster writes it.`, `没有找到 ${names.join('、')} 的班次。看一下“我在班表上的名字”是否和班表上的写法一样。`);
 }
 
+/** The shift a new one runs into, as the form's notice and the roster check name it. */
+export function overlapText(other: Pick<Shift, 'date' | 'startTime' | 'endTime' | 'storeName'>): string {
+    const which = `${moment(other.date, 'YYYY-MM-DD').format('M/D')} ${other.startTime}–${other.endTime} ${other.storeName}`;
+    return tr(`Overlaps ${which}`, `和 ${which} 时间重叠`, `${which} と時間が重なっています`);
+}
+
 /** Rows that start ticked: the user's own, with times that make a real shift, and not already saved. */
 export function initialKeep(existing: Shift[], draft: ParsedShiftDraft, names: string[]): boolean {
     return isOwnRow(draft, names) && !shiftTimeProblem(draft) && !isDuplicateShift(existing, draft);
@@ -39,8 +48,8 @@ export function initialKeep(existing: Shift[], draft: ParsedShiftDraft, names: s
 
 /**
  * Shows what the AI read before anything is saved. Each row can be corrected or
- * left out; duplicates start unticked, and rows that would break the 28-hour or
- * vacation 8-hour rule are marked.
+ * left out; duplicates and rows that overlap a saved shift at the same store start
+ * unticked, and rows that would break the 28-hour or vacation 8-hour rule are marked.
  */
 export class ShiftReviewModal extends Modal {
     private rows: ReviewRow[];
@@ -51,6 +60,28 @@ export class ShiftReviewModal extends Modal {
         super(app);
         this.names = splitRosterNames(plugin.settings.rosterNames);
         this.rows = drafts.map(draft => ({ ...draft, keep: initialKeep(plugin.shiftData.shifts, draft, this.names) }));
+        // A roster read again after its times changed: which of the two is right is the user's call.
+        for (const row of this.rows) if (this.overlapsSaved(row).some(s => sameStore(plugin.settings, s.storeName, row.storeName))) row.keep = false;
+    }
+
+    /** Saved and weekly shifts this row runs into, apart from the ones it repeats. */
+    private overlapsSaved(row: ParsedShiftDraft): Shift[] {
+        const around = shiftsAround(this.plugin.shiftData, this.plugin.settings, row.date);
+        return isDuplicateShift(around, row) ? [] : overlappingShifts(around, row);
+    }
+
+    /** The shifts within a week of any of these dates, weekly ones included. A row with a misread year does not stretch the range. */
+    private shiftsNear(dates: string[], kept: Shift[]): Shift[] {
+        const data = { shifts: [...this.plugin.shiftData.shifts, ...kept], recurringShifts: this.plugin.shiftData.recurringShifts };
+        const ranges: { start: string; end: string }[] = [];
+        for (const date of [...new Set(dates)].sort()) {
+            const start = moment(date, 'YYYY-MM-DD').subtract(7, 'days').format('YYYY-MM-DD');
+            const end = moment(date, 'YYYY-MM-DD').add(7, 'days').format('YYYY-MM-DD');
+            const last = ranges[ranges.length - 1];
+            if (last && start <= last.end) last.end = end;
+            else ranges.push({ start, end });
+        }
+        return ranges.flatMap(range => expandShiftsInRange(data, this.plugin.settings, moment(range.start), moment(range.end)));
     }
 
     onOpen() {
@@ -69,13 +100,12 @@ export class ShiftReviewModal extends Modal {
         const tracker = new HoursTracker(parseVacationPeriods(this.plugin.settings.vacationPeriods));
         const stores = normalizeStoreConfigs(this.plugin.settings.storeConfigs).map(store => store.name);
         const kept = this.rows.filter(row => row.keep);
-        const withKept: Shift[] = [
-            ...this.plugin.shiftData.shifts,
-            ...kept.map((row, i) => {
-                const wage = calculator.calculateShiftWage(row.date, row.startTime, row.endTime, false, undefined, row.storeName);
-                return { id: `draft-${i}`, ...row, calculatedHours: wage.totalHours, calculatedWage: wage.wageAmount };
-            })
-        ];
+        const asShift = (row: ReviewRow): Shift => {
+            const wage = calculator.calculateShiftWage(row.date, row.startTime, row.endTime, false, undefined, row.storeName);
+            return { id: `draft-${this.rows.indexOf(row)}`, date: row.date, startTime: row.startTime, endTime: row.endTime, storeName: row.storeName, breakConfirmed: false, calculatedHours: wage.totalHours, calculatedWage: wage.wageAmount };
+        };
+        // Split at midnight and with the weekly shifts, as the dashboard counts.
+        const withKept = this.shiftsNear(kept.map(row => row.date), kept.map(asShift)).flatMap(splitByDay);
         const vacationOver = new Set(tracker.findVacationDaysOverLimit(withKept).map(day => day.date));
 
         const list = contentEl.createDiv({ cls: 'jws-review-list' });
@@ -116,9 +146,19 @@ export class ShiftReviewModal extends Modal {
             if (problem !== 'unreadable') info.createSpan({ cls: 'ap-num', text: `${wage.totalHours.toFixed(2)} h · ¥${Math.round(wage.wageAmount).toLocaleString()}` });
             if (wage.ifBreak) info.createSpan({ cls: 'ap-pill is-warn ap-num', text: tr(`${wage.ifBreak.totalHours.toFixed(2)} h with break`, `扣休息 ${wage.ifBreak.totalHours.toFixed(2)} 小时`), attr: { title: breakUnconfirmedText(wage.ifBreak) } });
             if (isDuplicateShift(this.plugin.shiftData.shifts, row)) info.createSpan({ cls: 'ap-pill', text: tr('Already saved', '已存在') });
+            if (Math.abs(moment(row.date, 'YYYY-MM-DD').diff(moment(), 'days')) > 183) info.createSpan({ cls: 'ap-pill is-warn', text: tr(`Check the year: ${row.date.slice(0, 4)}`, `核对年份：${row.date.slice(0, 4)}`, `年をご確認ください：${row.date.slice(0, 4)}`) });
+            const saved = this.overlapsSaved(row);
+            const clashes = [...saved, ...overlappingShifts(this.rows.filter(other => other !== row && other.keep && row.keep), row)];
+            for (const other of clashes) info.createSpan({ cls: 'ap-pill is-danger', text: overlapText(other) });
+            if (!row.keep && saved.some(s => sameStore(this.plugin.settings, s.storeName, row.storeName))) {
+                item.addClass('is-clash');
+                info.createSpan({ cls: 'ap-cap', text: tr('Not ticked. Tick it to keep both, or change the shift already there.', '没有勾选。两条都要就勾上；时间改了，请去改已有的那条。', 'チェックは外れています。両方残す場合はチェックし、時間の変更なら登録済みの勤務を直してください。') });
+            }
             if (row.keep) {
-                if (vacationOver.has(row.date)) info.createSpan({ cls: 'ap-pill is-danger', text: tr('Over 8 h that day', '当天超过 8 小时') });
-                const peak = tracker.checkPeak7DayWindow(withKept, row.date);
+                const shift = asShift(row);
+                const dates = splitByDay(shift).map(piece => piece.date);
+                if (dates.some(date => vacationOver.has(date)) || isOverlongVacationNight(shift, tracker)) info.createSpan({ cls: 'ap-pill is-danger', text: tr('Over 8 h that day', '当天超过 8 小时') });
+                const peak = tracker.checkPeakAroundDates(withKept, dates);
                 if (peak.isOverLimit) {
                     info.createSpan({ cls: 'ap-pill is-danger', text: tr(`${peak.totalHoursLast7Days} h in 7 days`, `7 天 ${peak.totalHoursLast7Days} 小时`) });
                     if (peak.mixesVacation) info.createSpan({ cls: 'ap-pill is-warn', text: tr('Needs checking', '需核实'), attr: { title: tr('Term days and the long vacation in one week; every hour counts toward 28 h.', '学期日和长假在同一周，全部工时都算进 28 小时。') } });

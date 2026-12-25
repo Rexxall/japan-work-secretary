@@ -153,3 +153,16 @@ test('the statutory rest day premium is separate from the store bonus and off un
     // Another weekday is not affected.
     assert.equal(withRestDay.calculateShiftWage('2026-10-19', '10:00', '14:00', false, 0, '测试店').wageAmount, 4 * 1200);
 });
+
+test('exactly 28 hours stays allowed whatever the shift lengths add up to in decimals', () => {
+    const tracker = new HoursTracker(parseVacationPeriods(['2026-08-01~2026-08-31']));
+    const days = ['2026-10-15', '2026-10-16', '2026-10-17', '2026-10-18', '2026-10-19', '2026-10-20'];
+    for (const hours of [4.67, 280 / 60]) {
+        const week = days.map(d => shift(d, hours));
+        for (const result of [tracker.checkPeak7DayWindow(week, '2026-10-20'), tracker.checkRolling7DaysLimit(week, '2026-10-20'), tracker.checkNext7DaysLimit(week, '2026-10-15')]) {
+            assert.deepEqual([result.totalHoursLast7Days, result.isOverLimit], [28, false]);
+        }
+        assert.equal(tracker.checkPeak7DayWindow([...week, shift('2026-10-20', 1 / 60)], '2026-10-20').isOverLimit, true);
+    }
+    assert.deepEqual(tracker.findVacationDaysOverLimit([1, 2, 3].map(() => shift('2026-08-03', 2.67))), [], '3 × 2 h 40 is 8 h');
+});

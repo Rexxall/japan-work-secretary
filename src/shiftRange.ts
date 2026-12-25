@@ -1,5 +1,6 @@
 import { moment, Moment } from './time';
-import { JapanWorkSecretaryData, Shift, buildRecurringInstanceId, knowsStore } from './data';
+import { sameMomentKey } from './aiParser';
+import { JapanWorkSecretaryData, Shift, buildRecurringInstanceId, getStoreDisplayName, knowsStore } from './data';
 import { WageCalculator } from './wageCalculator';
 import type { JapanWorkSecretarySettings } from './settings';
 
@@ -25,6 +26,9 @@ export function expandShiftsInRange(data: Pick<JapanWorkSecretaryData, 'shifts' 
         };
     });
 
+    // A one-off shift at the same store and times stands for the weekly one that day, however midnight is written.
+    const taken = new Set(shifts.map(s => `${s.storeName}|${sameMomentKey(s)}`));
+
     // Expand recurring shifts
     const curr = start.clone();
     while (curr.isSameOrBefore(end, 'day')) {
@@ -37,13 +41,9 @@ export function expandShiftsInRange(data: Pick<JapanWorkSecretaryData, 'shifts' 
             if (rs.endDate && curr.isAfter(moment(rs.endDate), 'day')) continue;
             if (rs.exceptions && rs.exceptions.includes(dateStr)) continue;
 
-            const exists = shifts.some(s =>
-                s.date === dateStr &&
-                s.startTime === rs.startTime &&
-                s.endTime === rs.endTime &&
-                s.storeName === rs.storeName
-            );
-            if (!exists) {
+            const key = `${rs.storeName}|${sameMomentKey({ date: dateStr, startTime: rs.startTime, endTime: rs.endTime })}`;
+            if (!taken.has(key)) {
+                taken.add(key);
                 const res = calculator.calculateShiftWage(dateStr, rs.startTime, rs.endTime, false, undefined, rs.storeName);
                 shifts.push({
                     id: buildRecurringInstanceId(rs.id, dateStr),
@@ -59,5 +59,37 @@ export function expandShiftsInRange(data: Pick<JapanWorkSecretaryData, 'shifts' 
         curr.add(1, 'day');
     }
 
-    return shifts.sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
+    shifts.sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
+    return shifts;
+}
+
+/** The same workplace by name or alias. A store no longer in settings is only itself. */
+export function sameStore(settings: JapanWorkSecretarySettings, a: string, b: string): boolean {
+    return a === b || (knowsStore(settings, a) && knowsStore(settings, b) && getStoreDisplayName(settings, a) === getStoreDisplayName(settings, b));
+}
+
+/** Start and end in minutes on one time line, so shifts on neighbouring days can be compared. Null when a time cannot be read. */
+function minuteSpan(shift: Pick<Shift, 'date' | 'startTime' | 'endTime'>): [number, number] | null {
+    const minutes = (time: string) => { const m = /^(\d{1,2}):(\d{2})$/.exec(time); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
+    const day = Date.parse(`${shift.date}T00:00:00Z`) / 60_000;
+    const start = minutes(shift.startTime);
+    let end = minutes(shift.endTime);
+    if (end < start) end += 1440;
+    return Number.isNaN(day + start + end) ? null : [day + start, day + end];
+}
+
+/** The shifts whose time overlaps this one, past midnight included. One that starts as the other ends does not overlap. */
+export function overlappingShifts<T extends Pick<Shift, 'date' | 'startTime' | 'endTime'>>(shifts: T[], shift: Pick<Shift, 'date' | 'startTime' | 'endTime'>): T[] {
+    const span = minuteSpan(shift);
+    if (!span) return [];
+    return shifts.filter(other => {
+        const o = minuteSpan(other);
+        return o !== null && o[0] < span[1] && span[0] < o[1];
+    });
+}
+
+/** Saved and weekly shifts on the date and the days beside it, for checking a new shift against. */
+export function shiftsAround(data: Pick<JapanWorkSecretaryData, 'shifts' | 'recurringShifts'>, settings: JapanWorkSecretarySettings, date: string): Shift[] {
+    const day = moment(date, 'YYYY-MM-DD');
+    return expandShiftsInRange(data, settings, day.clone().subtract(1, 'day'), day.clone().add(1, 'day'));
 }

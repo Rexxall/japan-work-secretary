@@ -32,6 +32,14 @@ export function parseVacationPeriods(lines: string[]): VacationPeriod[] {
     return periods;
 }
 
+/**
+ * Hours worked, added up in whole minutes and without paid leave. Hours are stored as decimals, some rounded to two
+ * places (4 h 40 is 4.67), so adding them as they are can turn exactly 28 hours into a little more.
+ */
+export function workedHours(shifts: Shift[]): number {
+    return shifts.reduce((sum, shift) => sum + (shift.isPaidLeave ? 0 : Math.round((shift.calculatedHours || 0) * 60)), 0) / 60;
+}
+
 export class HoursTracker {
     private MAX_HOURS = 28;
     public static readonly VACATION_DAILY_MAX = 8;
@@ -45,15 +53,16 @@ export class HoursTracker {
 
     /** Days inside a vacation period whose total hours exceed 8. */
     public findVacationDaysOverLimit(shifts: Shift[]): VacationDayResult[] {
-        const byDate: Record<string, number> = {};
+        const byDate = new Map<string, Shift[]>();
         for (const shift of shifts) {
             if (shift.isPaidLeave || !this.isVacationDay(shift.date)) continue;
-            byDate[shift.date] = (byDate[shift.date] || 0) + (shift.calculatedHours || 0);
+            byDate.set(shift.date, [...(byDate.get(shift.date) ?? []), shift]);
         }
-        return Object.keys(byDate)
-            .filter(date => byDate[date] > HoursTracker.VACATION_DAILY_MAX)
-            .sort()
-            .map(date => ({ date, hours: Math.round(byDate[date] * 100) / 100 }));
+        return [...byDate]
+            .map(([date, list]) => ({ date, hours: workedHours(list) }))
+            .filter(day => day.hours > HoursTracker.VACATION_DAILY_MAX)
+            .sort((a, b) => a.date.localeCompare(b.date))
+            .map(({ date, hours }) => ({ date, hours: Math.round(hours * 100) / 100 }));
     }
 
     /**
@@ -64,16 +73,7 @@ export class HoursTracker {
         const anchorDate = moment(anchorDateStr, 'YYYY-MM-DD');
         const sevenDaysAgo = anchorDate.clone().subtract(6, 'days'); // Inclusive of today, 7 days total
 
-        let totalHours = 0;
-
-        for (const shift of shifts) {
-            const shiftDate = moment(shift.date, 'YYYY-MM-DD');
-            if (shiftDate.isBetween(sevenDaysAgo, anchorDate, 'day', '[]')) { // '[]' means inclusive
-                if (!shift.isPaidLeave) {
-                    totalHours += shift.calculatedHours;
-                }
-            }
-        }
+        const totalHours = workedHours(shifts.filter(shift => moment(shift.date, 'YYYY-MM-DD').isBetween(sevenDaysAgo, anchorDate, 'day', '[]')));
 
         return {
             totalHoursLast7Days: Math.round(totalHours * 100) / 100,
@@ -90,16 +90,7 @@ export class HoursTracker {
         const anchorDate = moment(anchorDateStr, 'YYYY-MM-DD');
         const sixDaysLater = anchorDate.clone().add(6, 'days'); // Inclusive of start day, 7 days total
 
-        let totalHours = 0;
-
-        for (const shift of shifts) {
-            const shiftDate = moment(shift.date, 'YYYY-MM-DD');
-            if (shiftDate.isBetween(anchorDate, sixDaysLater, 'day', '[]')) {
-                if (!shift.isPaidLeave) {
-                    totalHours += shift.calculatedHours;
-                }
-            }
-        }
+        const totalHours = workedHours(shifts.filter(shift => moment(shift.date, 'YYYY-MM-DD').isBetween(anchorDate, sixDaysLater, 'day', '[]')));
 
         return {
             totalHoursLast7Days: Math.round(totalHours * 100) / 100,
@@ -132,13 +123,7 @@ export class HoursTracker {
             }
             if (vacationDays === 7) continue;
 
-            let currentWindowHours = 0;
-            for (const shift of shifts) {
-                const shiftDate = moment(shift.date, 'YYYY-MM-DD');
-                if (shiftDate.isBetween(start, end, 'day', '[]') && !shift.isPaidLeave) {
-                    currentWindowHours += shift.calculatedHours;
-                }
-            }
+            const currentWindowHours = workedHours(shifts.filter(shift => moment(shift.date, 'YYYY-MM-DD').isBetween(start, end, 'day', '[]')));
 
             if (currentWindowHours > maxHours) {
                 maxHours = currentWindowHours;
@@ -163,6 +148,12 @@ export class HoursTracker {
         };
     }
 
+    /** The busiest 7 days around any of the dates: a night shift is worked on two, and each has its own windows. */
+    public checkPeakAroundDates(shifts: Shift[], dates: string[]): ReturnType<HoursTracker['checkPeak7DayWindow']> {
+        return dates.map(date => this.checkPeak7DayWindow(shifts, date))
+            .reduce((busiest, result) => result.totalHoursLast7Days > busiest.totalHoursLast7Days ? result : busiest);
+    }
+
     /**
      * Calculate total hours worked in a fixed week (Mon-Sun).
      * Japanese schools often use fixed weeks.
@@ -173,16 +164,7 @@ export class HoursTracker {
         const startOfWeek = anchorDate.clone().startOf('isoWeek');
         const endOfWeek = anchorDate.clone().endOf('isoWeek');
 
-        let totalHours = 0;
-
-        for (const shift of shifts) {
-            const shiftDate = moment(shift.date, 'YYYY-MM-DD');
-            if (shiftDate.isBetween(startOfWeek, endOfWeek, 'day', '[]')) { 
-                if (!shift.isPaidLeave) {
-                    totalHours += shift.calculatedHours;
-                }
-            }
-        }
+        const totalHours = workedHours(shifts.filter(shift => moment(shift.date, 'YYYY-MM-DD').isBetween(startOfWeek, endOfWeek, 'day', '[]')));
 
         return {
             totalHoursLast7Days: Math.round(totalHours * 100) / 100,

@@ -196,7 +196,8 @@ export function summarizeDeclaration(input: DeclarationInput): DeclarationSummar
             if (isHere(shift)) here += shift.calculatedHours || 0;
             else other += shift.calculatedHours || 0;
         }
-        const total = other + here;
+        // To the minute, so decimals adding up to a hair over 28 do not count as over.
+        const total = Math.round((other + here) * 60) / 60;
         // A week that reaches this sheet only through its vacation days is shown when it is over 28 hours, never hidden.
         if (inside === 0 && total <= 28) continue;
         if (!peak || total > peak.total) peak = { start, end, total: round(total), other: round(other), here: round(here), mixesVacation: vacation > 0 };
