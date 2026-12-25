@@ -197,7 +197,7 @@ export class JapanWorkSecretarySettingTab extends PluginSettingTab {
 							addItem: { name: tr('Add wage band', '加时薪段'), action: () => {
 								const bands = store.wageBands || [];
 								const latest = bands[bands.length - 1];
-								if (latest) bands.push({ ...latest, effectiveFrom: new Date().toISOString().slice(0, 10) });
+								if (latest) bands.push({ ...latest, effectiveFrom: moment().format('YYYY-MM-DD') });
 								store.wageBands = bands;
 								void this.saveAndUpdate();
 							} },

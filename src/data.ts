@@ -93,21 +93,8 @@ export function cloneDefaultStoreConfigs(): StoreConfig[] {
 }
 
 function normalizeWageBands(store: StoreConfig, fallback: StoreConfig): EffectiveWageBandConfig[] {
-    const sourceBands = store.wageBands && store.wageBands.length > 0
-        ? store.wageBands
-        : fallback.wageBands;
-
-    const bands = sourceBands && sourceBands.length > 0
-        ? sourceBands
-        : [{
-            effectiveFrom: '0000-01-01',
-            baseWage: store.baseWage ?? fallback.baseWage,
-            morningWage: store.morningWage ?? fallback.morningWage,
-            eveningWage: store.eveningWage ?? fallback.eveningWage,
-            nightWage: store.nightWage ?? fallback.nightWage,
-            holidayBonus: store.holidayBonus ?? fallback.holidayBonus,
-            commutingAllowance: store.commutingAllowance ?? fallback.commutingAllowance
-        }];
+    // Without bands, the store's own rates come first; the default store's only fill what was never saved.
+    const bands = store.wageBands && store.wageBands.length > 0 ? store.wageBands : [{ effectiveFrom: '0000-01-01' } as EffectiveWageBandConfig];
 
     return bands
         .map(band => ({

@@ -17,7 +17,9 @@ export const Platform = { isDesktopApp: false };
 export class Plugin {
     constructor(public app?: unknown) {}
 }
-export class PluginSettingTab {}
+export class PluginSettingTab {
+    containerEl = { addClass() {} };
+}
 export class SettingPage {}
 export class ItemView {}
 // Imported by the plugin, unused by the dashboard tests.

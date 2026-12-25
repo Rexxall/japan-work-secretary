@@ -186,3 +186,12 @@ test('weekly overtime keys by ISO week-year; pay months take their own length; 7
     const main = readFileSync('src/main.ts', 'utf8');
     assert.match(main, /displayName: storeNameResolver\(this\.settings, \[\.\.\.this\.shiftData\.shifts, \.\.\.shifts\]\),/);
 });
+
+test('a store saved without wage bands keeps its own rates', () => {
+    const own = { baseWage: 1600, morningWage: 1700, eveningWage: 1650, nightWage: 2000, holidayBonus: 30, commutingAllowance: 400 };
+    const [store] = normalizeStoreConfigs([{ id: 'x', name: 'Store X', aliases: [], ...own }]);
+    assert.deepEqual(store.wageBands, [{ effectiveFrom: '0000-01-01', ...own }]);
+    assert.equal(store.baseWage, 1600);
+    // Nothing saved at all still starts on the defaults.
+    assert.equal(normalizeStoreConfigs([{ id: 'y', name: 'Store Y' } as never])[0].baseWage, 1200);
+});

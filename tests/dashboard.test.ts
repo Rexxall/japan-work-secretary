@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Modal, locale } from './shims/obsidian';
 import { DashboardView } from '../src/dashboardView';
 import JapanWorkSecretaryPlugin from '../src/main';
+import { JapanWorkSecretarySettingTab } from '../src/settings';
 import { Shift } from '../src/data';
 import { moment } from '../src/time';
 
@@ -141,5 +142,50 @@ test('time card distinguishes overnight shift excess from calendar day excess', 
         }
     } finally {
         locale.language = 'en';
+    }
+});
+
+/** A dashboard with no long vacation and nothing written to disk, on the given day. */
+async function termDashboard(shifts: Shift[], on = date) {
+    const view = await dashboard(shifts);
+    view.plugin.settings.vacationPeriods = [];
+    view.plugin.saveData = async () => {};
+    view.currentViewDate = view.selectedDate = moment(on);
+    return view;
+}
+
+// ─── Settings ─────────────────────────────────────────────────────────────────
+
+test('AI settings from before 1.9.0 survive the update', async () => {
+    const plugin = new JapanWorkSecretaryPlugin({} as never, {} as never);
+    plugin.loadData = async () => ({ settings: { aiProvider: 'deepseek', aiModel: 'deepseek-v4-pro', aiSecretName: 'my-deepseek' }, data: {} });
+    assert.equal(await plugin.loadDataStore(), true);
+    assert.deepEqual([plugin.settings.ai.provider, plugin.settings.ai.model, plugin.settings.ai.secretName], ['deepseek', 'deepseek-v4-pro', 'my-deepseek']);
+    assert.equal('aiProvider' in plugin.settings, false);
+    plugin.loadData = async () => null;
+    await plugin.loadDataStore();
+    assert.deepEqual([plugin.settings.ai.provider, plugin.settings.ai.model], ['openai', 'gpt-6-luna']);
+});
+
+test('a new wage band starts on the local date, also before 09:00 in Japan', async t => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'Asia/Tokyo';
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-26T08:30:00+09:00') });
+    try {
+        const { plugin } = await termDashboard([]);
+        Object.assign(plugin, { register() {} });
+        const tab = new JapanWorkSecretarySettingTab({} as never, plugin);
+        Object.assign(tab, { plugin, saveAndUpdate: async () => {}, watchGroups() {}, incomeSourcesDesc: () => '' });
+        const add = (items: unknown): (() => void) | undefined => {
+            if (!items || typeof items !== 'object') return undefined;
+            const item = items as { addItem?: { name: string; action: () => void } };
+            if (item.addItem?.name === 'Add wage band') return item.addItem.action;
+            for (const value of Object.values(items)) { const found = add(value); if (found) return found; }
+            return undefined;
+        };
+        add(tab.getSettingDefinitions())!();
+        assert.equal(plugin.settings.storeConfigs[0].wageBands!.at(-1)!.effectiveFrom, '2026-12-26');
+    } finally {
+        if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
     }
 });

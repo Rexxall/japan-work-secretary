@@ -30,7 +30,7 @@ import {
 import { HolidayUtility } from './holidayUtility';
 import { AiError, createAiClient, describeAiError } from './ai/kit';
 import { migrateAiSettings, preferReadableKey } from './ai/migrate';
-import type { AiClient } from './vendor/rex-ai-kit/index';
+import type { AiClient, AiSlot } from './vendor/rex-ai-kit/index';
 import { TaskProgress } from './ai/progress';
 
 export interface JapanWorkSecretaryPluginData {
@@ -153,6 +153,8 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, loadedData?.settings);
         this.settings.syncToCalendar = calendarSyncFromSaved(loadedData?.settings);
         // Service, address, model and key name before 1.9.0 become one slot; an old key name is kept while it holds a key.
+        // The default slot is left out first, or it would stand in front of the old fields.
+        if (oldAi) delete (this.settings as { ai?: AiSlot }).ai;
         this.settings.ai = migrateAiSettings(this.settings);
         preferReadableKey(this.settings.ai, this.app.secretStorage);
         // Fields of the Gemini key before 1.4.0, which 1.7.2 no longer moves.
