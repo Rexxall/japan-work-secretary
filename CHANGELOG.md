@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.1
+
+- **A shift of zero hours at midnight stays zero.** Editing a saved 24:00–00:00 shift turned it into a 24-hour shift with pay. Such a shift no longer hides a full-day shift in the roster review either.
+- **Long vacations: a night shift over 8 hours is flagged,** on the date it starts, in the add-shift check and on both time cards, also when each calendar day stays under 8 hours.
+- That warning no longer hides the 7-day total and the note about a week that is only partly vacation. The time card shows how far over the shift is and how far over the day is.
+- In a narrow pane the header buttons move under the title.
+- **Errors from Claude Code, Codex and Antigravity (agy) no longer show keys or passwords** that the program printed. An agy run that ends without a full answer now fails with a clear message instead of being used.
+
 ## 1.10.0
 
 - Weekly overtime over 40 h is counted for a week that runs across New Year (it was split into two half-weeks and lost).
