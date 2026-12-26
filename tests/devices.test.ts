@@ -207,6 +207,39 @@ test('Calendar follows both devices: no event of a kept shift is deleted, none o
     assert.deepEqual([...events.keys()].sort(), ['Work::four', 'Work::one', 'Work::three', 'Work::two']);
 });
 
+test('a phone on 1.11.1 that never saw the latest shifts does not take them away, nor their events', async t => {
+    const events = calendar(t);
+    const start = firstFile(shift('x'));
+    const [mac, phone] = [oldDevice(start), oldDevice(start)];
+    await mac.use(saved => { add(shift('m1', '13:00', '14:00'))(saved); add(shift('m2', '15:00', '16:00'))(saved); move('x', '10:00')(saved); });
+    const updated = await device(mac.file);
+    await updated.plugin.smartSyncCalendar();
+    await phone.use(add(shift('p1', '18:00', '20:00')));
+    await updated.receive(phone.file!);
+    assert.deepEqual(times(read(updated.file)), { m1: '13:00', m2: '15:00', p1: '18:00', x: '10:00' });
+    await updated.plugin.smartSyncCalendar();
+    assert.deepEqual([...events].sort(), [['Work::m1', '13:00'], ['Work::m2', '15:00'], ['Work::p1', '18:00'], ['Work::x', '10:00']]);
+});
+
+for (const restarted of [false, true]) {
+    test(`a shift from one 1.11.1 device is not taken away by another that never saw it${restarted ? ', also after a restart' : ''}`, async t => {
+        const events = calendar(t);
+        const n = await device(firstFile(shift('one')));
+        await n.use(saved => { saved.settings.rosterNames = 'Rex'; });
+        const [c, d] = [oldDevice(n.file!), oldDevice(n.file!)];
+        await c.use(add(shift('c1', '18:00', '20:00')));
+        if (restarted) { n.file = c.file; await n.restart(); } else await n.receive(c.file!);
+        await n.plugin.smartSyncCalendar();
+        await d.use(saved => { saved.settings.calendarName = 'Work'; saved.settings.eventTitlePrefix = 'Job'; });
+        await n.receive(d.file!);
+        assert.deepEqual([times(read(n.file)), read(n.file).settings.eventTitlePrefix], [{ c1: '18:00', one: '09:00' }, 'Job']);
+        await c.use(() => {});
+        await n.receive(c.file!);
+        await n.plugin.smartSyncCalendar();
+        assert.deepEqual([times(read(n.file)), [...events.keys()].sort()], [{ c1: '18:00', one: '09:00' }, ['Work::c1', 'Work::one']]);
+    });
+}
+
 /** The same numbers every time, so that a failure can be repeated. */
 function dice(seed: number) {
     return (sides: number) => {
@@ -233,6 +266,8 @@ for (const [name, kinds] of [['two devices', 'nn'], ['this version and 1.11.1', 
             const devices: Device[] = [];
             for (const kind of kinds) devices.push(kind === 'n' ? await device(start) : oldDevice(start));
             let made = 0;
+            const deleted = new Set<string>();
+            const own = new Map<Device, string[]>(devices.map(d => [d, []]));
             const clock = () => `${String(8 + roll(12)).padStart(2, '0')}:${String(roll(60)).padStart(2, '0')}`;
             // The sync tool holds the latest file; each device gets it some time later.
             let latest = start;
@@ -251,13 +286,20 @@ for (const [name, kinds] of [['two devices', 'nn'], ['this version and 1.11.1', 
                 const at = devices[roll(devices.length)];
                 const what = roll(12);
                 if (what < 4) { if (due.size) await deliver([...due][roll(due.size)]); continue; }
-                if (what === 4) { await at.restart(); continue; }
+                if (what === 4) {
+                    // Left out, as nothing can help there: what 1.11.1 saved was replaced by the sync tool before anyone
+                    // saw it, and that device then forgets it by restarting.
+                    const file = times(read(at.file));
+                    if ('plugin' in at || own.get(at)!.every(id => id in file || deleted.has(id))) await at.restart();
+                    continue;
+                }
                 if (what === 5 && 'plugin' in at) await (at as Awaited<ReturnType<typeof device>>).plugin.smartSyncCalendar();
                 else await at.use(saved => {
                     const { shifts, recurringShifts } = saved.data;
+                    if (what < 7) own.get(at)!.push(`n${seed}-${made}`);
                     if (what < 7) shifts.push(shift(`n${seed}-${made++}`, clock(), '23:30', moment().add(1 + made, 'days').format('YYYY-MM-DD')));
                     else if (what === 7 && shifts.length) shifts[roll(shifts.length)].startTime = clock();
-                    else if (what === 8 && shifts.length) shifts.splice(roll(shifts.length), 1);
+                    else if (what === 8 && shifts.length) deleted.add(shifts.splice(roll(shifts.length), 1)[0].id);
                     else if (what === 9) recurringShifts.push({ id: `r${seed}-${made++}`, dayOfWeek: roll(7), startTime: clock(), endTime: '23:00', storeName: 'Cafe' });
                     else if (what === 10 && recurringShifts.length) recurringShifts[roll(recurringShifts.length)].exceptions = [moment().add(roll(30), 'days').format('YYYY-MM-DD')];
                     else if (roll(2)) saved.settings.calendarName = `Work ${roll(3)}`;
@@ -274,6 +316,14 @@ for (const [name, kinds] of [['two devices', 'nn'], ['this version and 1.11.1', 
             assert.ok(devices.reduce((sum, d) => sum + d.writes, 0) - before <= 2 * devices.length, `seed ${seed}: ${devices.reduce((sum, d) => sum + d.writes, 0) - before} writes after the last change`);
             for (const d of devices) assert.equal(d.file, latest, `seed ${seed}: the files differ`);
             for (const [i, d] of devices.entries()) if (kinds[i] === 'n') assert.deepEqual(content(d.memory()), content(read(latest)), `seed ${seed}: device ${i} shows something else`);
+            // Nothing goes missing that nobody deleted, once 1.11.1 has written again what it has in memory.
+            for (const [i, d] of devices.entries()) if (kinds[i] === 'o') {
+                await d.use(() => {});
+                upload(d);
+                for (let left = 40; due.size && left; left--) await deliver([...due][roll(due.size)]);
+            }
+            const there = times(read(latest));
+            for (const id of ['s0', 's1', ...[...own.values()].flat()]) assert.ok(id in there || deleted.has(id), `seed ${seed}: ${id} is gone, and nobody deleted it`);
             // One more sync, and Calendar has exactly what the shifts say: nothing left over, nothing missing.
             const mac = devices[0] as Awaited<ReturnType<typeof device>>;
             await mac.plugin.smartSyncCalendar();

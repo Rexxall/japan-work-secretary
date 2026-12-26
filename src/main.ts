@@ -56,6 +56,8 @@ interface CalendarSyncOptions {
     label?: string;
 }
 
+/** Files whose contents are kept in memory to compare with. */
+const KNOWN_FILES = 20;
 const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', heic: 'image/heic' };
 
 export function errorMessage(error: unknown): string {
@@ -81,6 +83,8 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
     private base: Base = new Map();
     /** The sum of that file: as long as it is there, nothing came from elsewhere. */
     private baseSum = '';
+    /** What the last files read or written here held, by sum: tells what an earlier version deleted from what it never saw. */
+    private known = new Map<string, Base>();
     /** The defaults of a new install. */
     private untouched: Base = new Map();
     /** No data.json was read yet. */
@@ -192,15 +196,22 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         this.changes = changesIn(disk.data, this.content(), Date.now());
         this.base = baseOf(this.content());
         this.baseSum = sumOf(disk.data);
+        this.remember(this.baseSum, this.base);
         return migrated;
+    }
+
+    private remember(sum: string, held: Base) {
+        this.known.delete(sum);
+        this.known.set(sum, held);
+        for (const old of this.known.keys()) if (this.known.size > KNOWN_FILES) this.known.delete(old);
     }
 
     private content() {
         return { settings: this.getSerializableSettings(), data: this.shiftData };
     }
 
-    /** Brings saved data up to date, in place, and uses it; parts that are missing get their defaults. */
-    private useData(loadedData: Partial<SavedData> | null): boolean {
+    /** Brings saved data up to date, in place, and uses it; without `pay`, wages are left for later; parts that are missing get their defaults. */
+    private useData(loadedData: Partial<SavedData> | null, pay = true): boolean {
         const oldAi = !!loadedData?.settings && !('ai' in loadedData.settings);
 		this.settings = Object.assign({}, structuredClone(DEFAULT_SETTINGS), loadedData?.settings);
         this.settings.syncToCalendar = calendarSyncFromSaved(loadedData?.settings);
@@ -256,13 +267,14 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             Object.assign(shift, normalizeOvernight(shift));
             // Shifts saved before breaks had a status came from a form that asked for the break taken, so an entered break is a confirmed one.
             shift.breakConfirmed ??= shift.breakMinutes !== undefined;
+            if (!pay) continue;
             // A store removed from settings keeps the pay it was saved with instead of taking the first store's rates.
             if (!knowsStore(this.settings, shift.storeName) && shift.calculatedWage > 0) continue;
             const result = calculator.calculateShiftWage(shift.date, shift.startTime, shift.endTime, shift.isPaidLeave || false, shift.breakMinutes, shift.storeName, shift.breakConfirmed);
             shift.calculatedHours = result.totalHours;
             shift.calculatedWage = result.wageAmount;
         }
-        payCommutingOncePerDay(this.shiftData.shifts, this.settings, calculator);
+        if (pay) payCommutingOncePerDay(this.shiftData.shifts, this.settings, calculator);
         return oldAi;
 	}
 
@@ -360,8 +372,10 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         noteChanges(mine, this.base, this.changes, now, file.data?.changes);
         // An open settings tab holds on to the settings object, so it stays the same one.
         const inUse = this.settings;
-        this.useData(structuredClone(file));
-        const merged = mergeData({ ...mine, changes: this.changes }, file, this.content(), this.untouched, this.fresh, now);
+        this.useData(structuredClone(file), false);
+        const theirs = this.content();
+        const merged = mergeData({ ...mine, changes: this.changes }, file, theirs, this.untouched, this.known, this.fresh, now);
+        this.remember(sum, baseOf(theirs));
         this.useData(merged);
         for (const key of Object.keys(inUse)) delete (inUse as unknown as Record<string, unknown>)[key];
         this.settings = Object.assign(inUse, this.settings);
@@ -383,6 +397,7 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         // Noted before writing: the change is announced while it is being written.
         this.base = baseOf(content);
         this.baseSum = saved.data.sum;
+        this.remember(this.baseSum, this.base);
         await this.saveData(saved);
         this.onDisk = true;
         this.unread = false;

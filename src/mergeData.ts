@@ -9,7 +9,8 @@ import type { JapanWorkSecretarySettings } from './settings';
  * our `p` is behind; one whose `p` holds ours is ahead. Only when neither is the case did both sides change it.
  *
  * Versions up to 1.11.1 keep the histories as they found them. The sum tells that such a version wrote the file, and an
- * item that no longer fits its history was changed or deleted there.
+ * item that no longer fits its history was changed there. They keep the sum they found too: it names the file they started
+ * from. What was in that file and is not in theirs was deleted; anything else they may never have seen, so it stays.
  */
 
 /** `t`: when. `h`: its content now, GONE once deleted. `p`: earlier contents. `o`: came from a version without histories. */
@@ -144,9 +145,10 @@ const recordTime = (record: CalendarSyncRecord) => Math.max(Date.parse(record.sy
 /**
  * Joins what this device holds (its own changes noted) with a file from elsewhere.
  * `untouched`: the defaults; one nobody changed gives way. `fresh`: no file was ever read here.
+ * `known`: contents of files read or written here lately, by their sum.
  * `write`: the file lacks something that is in the result.
  */
-export function mergeData(mine: Content & { changes: Changes }, raw: Partial<SavedData>, theirs: Content, untouched: Base, fresh: boolean, now: number): Content & { changes: Changes; write: boolean } {
+export function mergeData(mine: Content & { changes: Changes }, raw: Partial<SavedData>, theirs: Content, untouched: Base, known: Map<string, Base>, fresh: boolean, now: number): Content & { changes: Changes; write: boolean } {
 	const file = readSide(raw, theirs, fresh, now);
 	const here = itemsOf(mine);
 	const isDefault = (key: string, side: Side) => side.h !== undefined && !side.change && untouched.get(key) === side.h;
@@ -154,10 +156,9 @@ export function mergeData(mine: Content & { changes: Changes }, raw: Partial<Sav
 		const item = here.get(key), change = mine.changes[key];
 		return { h: item?.h ?? (change && GONE), value: item?.value, change };
 	};
-	// An earlier version's file without something means it was deleted only if that file ever had anything of ours.
-	const related = file.old && (
-		(!!mine.settings.holidayCacheUpdatedAt && mine.settings.holidayCacheUpdatedAt === theirs.settings.holidayCacheUpdatedAt) ||
-		[...file.items].some(([key, item]) => !key.startsWith('set:') && here.has(key) && !isDefault(key, item)));
+	// The file an earlier version started from, when it is one of the last few read or written here.
+	const seen = file.old && raw.data?.sum !== undefined;
+	const origin = seen ? known.get(raw.data!.sum!) : undefined;
 
 	const pick = (key: string): Side => {
 		const a = at(key), b = file.at(key);
@@ -167,7 +168,7 @@ export function mergeData(mine: Content & { changes: Changes }, raw: Partial<Sav
 			return { ...side, change: { t: side.change?.t ?? now, h, ...(side.change?.o && { o: 1 }), ...more, p: together(h, ...(side.change?.p ?? []), ...(other.change?.p ?? []), other.h) } };
 		};
 		if (b.h === undefined) {
-			const gone = related && !key.startsWith('set:') && a.h !== undefined && a.h !== GONE && (!a.change || !!a.change.o) && !isDefault(key, a) && hasList(raw, key);
+			const gone = !key.startsWith('set:') && a.h !== undefined && a.h !== GONE && origin?.get(key) === a.h && !isDefault(key, a) && hasList(raw, key);
 			return gone ? from({ h: GONE }, a, { t: now, h: GONE, o: 1 }) : a;
 		}
 		if (a.h === undefined) return b;
@@ -179,13 +180,15 @@ export function mergeData(mine: Content & { changes: Changes }, raw: Partial<Sav
 		const behind = !!b.change?.p?.includes(a.h), ahead = !!a.change?.p?.includes(b.h);
 		if (behind !== ahead) return behind ? from(b, a) : from(a, b);
 
+		// Not touched by the earlier version, so changed here.
+		if (b.odd && origin?.get(key) === b.h) return from(a, b);
+
 		// Both changed it.
 		let side: Side;
 		if (b.odd) {
 			// An earlier version does not see changes made elsewhere: only its own last one is replaced by its next.
 			if (!a.change && isDefault(key, a) && !b.change) return b;
-			if (!a.change && !b.change && !related && isDefault(key, b)) return a;
-			side = !a.change || a.change.o ? from(b, a, { t: now, h: b.h, o: 1 }) : from(a, b);
+			side = (a.change ? a.change.o : seen) ? from(b, a, { t: now, h: b.h, o: 1 }) : from(a, b);
 		} else if (!a.change && !b.change) {
 			return isDefault(key, a) || (!isDefault(key, b) && b.h > a.h) ? b : a;
 		} else {
