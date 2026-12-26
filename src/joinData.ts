@@ -11,6 +11,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
  * data.json could not be read at the start and now it can: everything in it, plus what was entered in the meantime.
+ * Events already written to Calendar keep their records, so a shift left out here also leaves Calendar at the next sync.
  * `start` is the settings in use before anything was entered. Where both have something, the file's stays.
  */
 export function joinEntered(file: Partial<SavedData>, now: { settings: JapanWorkSecretarySettings; data: JapanWorkSecretaryData }, start: Partial<JapanWorkSecretarySettings>): { joined: SavedData; added: boolean } {
@@ -33,17 +34,19 @@ export function joinEntered(file: Partial<SavedData>, now: { settings: JapanWork
 
 	const data = file.data ?? {};
 	const shifts = data.shifts ?? [], rules = data.recurringShifts ?? [], templates = data.shiftTemplates ?? [];
-	const newShifts = now.data.shifts.filter(shift => !shift.isSample && !isDuplicateShift(shifts, shift));
-	const newRules = now.data.recurringShifts.filter(rule => !rules.some(other => same({ ...other, id: '' }, { ...rule, id: '' })));
+	const newShifts = now.data.shifts.filter(shift => !shift.isSample && !shifts.some(other => other.id === shift.id) && !isDuplicateShift(shifts, shift));
+	const newRules = now.data.recurringShifts.filter(rule => !rules.some(other => other.id === rule.id || same({ ...other, id: '' }, { ...rule, id: '' })));
+	const newTemplates = now.data.shiftTemplates.filter(template => !templates.some(other => other.id === template.id));
 	const joined: SavedData = {
 		settings,
 		data: {
 			...data,
 			shifts: [...shifts, ...newShifts],
 			recurringShifts: [...rules, ...newRules],
-			shiftTemplates: [...templates, ...now.data.shiftTemplates],
+			shiftTemplates: [...templates, ...newTemplates],
+			calendarSyncState: { ...now.data.calendarSyncState, ...data.calendarSyncState },
 			exchangeRates: { ...now.data.exchangeRates, ...data.exchangeRates }
 		}
 	};
-	return { joined, added: newShifts.length + newRules.length + now.data.shiftTemplates.length > 0 || !same(settings, { ...file.settings }) };
+	return { joined, added: newShifts.length + newRules.length + newTemplates.length > 0 || !same(settings, { ...file.settings }) };
 }

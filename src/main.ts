@@ -75,6 +75,11 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
     private onDisk = false;
     /** data.json could not be read at the start: the shifts and settings in use lack what the file holds. */
     private unread = false;
+    /**
+     * What was saved here since the start, when data.json was replaced without ever having been read. The whole file may
+     * still arrive from a sync tool; anything not in here is it.
+     */
+    private ownWrites: Set<string> | null = null;
     /** A save is waiting, because data.json could neither be read nor copied. */
     private held = false;
     /** The settings in use right after loading, to tell what was entered while data.json could not be read. */
@@ -258,7 +263,8 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             this.nextSave = null;
             const disk = await this.readToReplace();
             if (!disk) return;
-            if (this.unread && disk.state === 'ok') this.takeIn(disk.data);
+            if (disk.state === 'ok' && (this.unread || this.isArrival(disk.data))) this.takeIn(disk.data);
+            else if (this.unread) this.ownWrites = new Set();
             await this.write();
         });
         await this.nextSave;
@@ -277,13 +283,19 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
     /** Also once a minute: a save that had to wait, or a file that could not be read at the start, gets another try. */
     async catchUp() {
         if (this.held) return this.saveDataStore();
-        if (!this.unread) return;
+        // A running Calendar sync saves when it ends, which looks at the file too.
+        if ((!this.unread && !this.ownWrites) || this.calendarSyncInProgress) return;
         await this.inTurn(async () => {
-            if (!this.unread) return;
+            if (!this.unread && !this.ownWrites) return;
             const disk = await readDataFile(() => this.loadData(), true);
             // Missing, empty or broken: likely still arriving.
-            if (disk.state === 'ok' && this.takeIn(disk.data)) await this.write();
+            if (disk.state === 'ok' && (this.unread || this.isArrival(disk.data)) && this.takeIn(disk.data)) await this.write();
         });
+    }
+
+    /** Whether this is the file that could not be read at the start, not something saved here since. */
+    private isArrival(file: Partial<SavedData>): boolean {
+        return !!this.ownWrites && (!!file.data || !!file.settings) && !this.ownWrites.has(JSON.stringify(file));
     }
 
     /**
@@ -327,12 +339,16 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         this.settings = Object.assign(inUse, this.settings);
         this.ai = createAiClient(this.app.secretStorage, this.settings.modelCache);
         this.unread = false;
+        this.ownWrites = null;
         this.refreshDashboards();
         return added;
     }
 
     private async write() {
-        await this.saveData({ settings: this.getSerializableSettings(), data: this.shiftData });
+        const saved = { settings: this.getSerializableSettings(), data: this.shiftData };
+        // Noted before writing: the change is announced while it is being written.
+        this.ownWrites?.add(JSON.stringify(saved));
+        await this.saveData(saved);
         this.onDisk = true;
         this.unread = false;
         this.held = false;

@@ -225,3 +225,69 @@ test('a new install starts empty and saves as before', async () => {
         net.handler = () => { throw new Error('No network in tests.'); };
     }
 });
+
+/** Started on half a file, with one shift added before the rest arrived. */
+async function halfStarted() {
+    const files = new Map([[PATH, fileOf(shift('a')).slice(0, 90)]]);
+    const device = await start(files);
+    await device.add(shift('new', '15:00', '16:00'));
+    assert.deepEqual([device.ids(), files.size], [['new'], 2]);
+    return { files, ...device };
+}
+
+for (const how of ['the file change', 'the once-a-minute try', 'the next save'] as const) {
+    test(`the whole file arriving after half of it was set aside is joined, seen at ${how}`, async () => {
+        const { plugin, files, state, add, ids, saved } = await halfStarted();
+        files.set(PATH, fileOf(shift('a'), shift('b', '13:00', '14:00')));
+        state.writes = 0;
+        if (how === 'the file change') await plugin.onExternalSettingsChange();
+        else if (how === 'the once-a-minute try') await plugin.catchUp();
+        else await add(shift('later', '20:30', '21:00'));
+        assert.deepEqual(ids(), how === 'the next save' ? ['a', 'b', 'later', 'new'] : ['a', 'b', 'new']);
+        assert.deepEqual(plugin.shiftData.shifts.map(s => s.id).sort(), ids());
+        assert.deepEqual([saved().data.recurringShifts.length, saved().settings.calendarName, state.writes], [1, 'Work', 1]);
+        await plugin.onExternalSettingsChange();
+        await plugin.catchUp();
+        assert.equal(state.writes, 1, 'written once');
+        // From here on saving is as usual: a deleted shift does not come back.
+        plugin.shiftData.shifts = plugin.shiftData.shifts.filter(s => s.id !== 'a');
+        await plugin.saveDataStore();
+        await plugin.catchUp();
+        assert.ok(!ids().includes('a'));
+    });
+}
+
+test('what was saved here is not taken for the missing file, also when a sync tool puts an earlier save back', async () => {
+    const { plugin, files, state, add, ids } = await halfStarted();
+    const first = files.get(PATH)!;
+    plugin.shiftData.shifts = [];
+    await add(shift('second', '17:00', '17:30'));
+    state.writes = 0;
+    await plugin.onExternalSettingsChange();
+    await plugin.catchUp();
+    files.set(PATH, first);
+    await plugin.onExternalSettingsChange();
+    files.set(PATH, '{}');
+    await plugin.onExternalSettingsChange();
+    assert.deepEqual([plugin.shiftData.shifts.map(s => s.id), state.writes], [['second'], 0]);
+    await plugin.saveDataStore();
+    assert.deepEqual(ids(), ['second']);
+    // The real one is still recognised.
+    files.set(PATH, fileOf(shift('a')));
+    await plugin.onExternalSettingsChange();
+    assert.deepEqual(ids(), ['a', 'second']);
+});
+
+test('shifts sent to Calendar before the whole file arrived keep their records', async () => {
+    const { plugin, files, saved } = await halfStarted();
+    const { syncShift } = MacCalendarSync.prototype;
+    MacCalendarSync.prototype.syncShift = async () => 'created';
+    try {
+        await plugin.syncShiftToCalendar(plugin.shiftData.shifts[0]);
+    } finally {
+        Object.assign(MacCalendarSync.prototype, { syncShift });
+    }
+    files.set(PATH, fileOf(shift('a')));
+    await plugin.onExternalSettingsChange();
+    assert.deepEqual(Object.keys(saved().data.calendarSyncState).sort(), ['Work::a', 'Work::gone', 'Work::new']);
+});
