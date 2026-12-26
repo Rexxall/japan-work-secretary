@@ -221,6 +221,25 @@ test('a phone on 1.11.1 that never saw the latest shifts does not take them away
     assert.deepEqual([...events].sort(), [['Work::m1', '13:00'], ['Work::m2', '15:00'], ['Work::p1', '18:00'], ['Work::x', '10:00']]);
 });
 
+test('a shift from a phone on 1.11.1 follows every later change made there', async () => {
+    const start = firstFile(shift('x'));
+    const [mac, phone] = [await device(start), oldDevice(start)];
+    await mac.use(saved => { saved.settings.rosterNames = 'Rex'; });
+    await phone.use(add(shift('p1', '09:00', '20:00')));
+    await mac.receive(phone.file!);
+    for (const time of ['14:00', '15:00']) {
+        await phone.use(move('p1', time));
+        await mac.receive(phone.file!);
+        assert.deepEqual([times(mac.memory()), times(read(mac.file))], [{ p1: time, x: '09:00' }, { p1: time, x: '09:00' }]);
+    }
+    await phone.receive(mac.file!);
+    await phone.restart();
+    assert.equal(times(phone.memory()).p1, '15:00');
+    await phone.use(move('p1', '16:00'));
+    await mac.receive(phone.file!);
+    assert.deepEqual(times(read(mac.file)), { p1: '16:00', x: '09:00' });
+});
+
 for (const restarted of [false, true]) {
     test(`a shift from one 1.11.1 device is not taken away by another that never saw it${restarted ? ', also after a restart' : ''}`, async t => {
         const events = calendar(t);

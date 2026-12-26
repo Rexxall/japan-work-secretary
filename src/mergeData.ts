@@ -171,7 +171,8 @@ export function mergeData(mine: Content & { changes: Changes }, raw: Partial<Sav
 			const gone = !key.startsWith('set:') && a.h !== undefined && a.h !== GONE && origin?.get(key) === a.h && !isDefault(key, a) && hasList(raw, key);
 			return gone ? from({ h: GONE }, a, { t: now, h: GONE, o: 1 }) : a;
 		}
-		if (a.h === undefined) return b;
+		// Marked as coming from an earlier version, so that its next change there counts too.
+		if (a.h === undefined) return b.odd && !key.startsWith('set:') ? from(b, {}, { t: now, h: b.h, o: 1 }) : b;
 		if (a.h === b.h) {
 			if (!a.change || !b.change) return { ...a, change: a.change ?? b.change };
 			const later = b.change.t > a.change.t ? b.change : a.change;
