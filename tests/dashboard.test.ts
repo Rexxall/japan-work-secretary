@@ -1,6 +1,6 @@
 import test, { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { Menu, Modal, locale } from './shims/obsidian';
+import { Menu, Modal, Notice, locale } from './shims/obsidian';
 import { DashboardView } from '../src/dashboardView';
 import JapanWorkSecretaryPlugin from '../src/main';
 import { ParsedShiftDraft } from '../src/aiParser';
@@ -601,3 +601,85 @@ test('a calendar prefix cannot change while a write is in flight', async () => {
     await tab.setControlValue('eventTitlePrefix', 'Test');
     assert.equal(plugin.settings.eventTitlePrefix, 'Test');
 });
+
+/**
+ * The same dashboard with Calendar behind the script: events by title and time, with their descriptions, doing what the
+ * two scripts say for the arguments they are given.
+ */
+async function notedWeekly(t: TestContext, noted = 12) {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-02T12:00:00+09:00') });
+    const events: { at: string; notes: string }[] = [];
+    const lines = (event: { notes: string }) => event.notes.split('\n');
+    t.mock.method(MacCalendarSync.prototype as never, 'executeAppleScript' as never, (async (_script: string, args: string[]) => {
+        if (args.length === 2) {
+            const own = events.filter(event => event.notes === args[1]);
+            own.forEach(event => events.splice(events.indexOf(event), 1));
+            return events.some(event => lines(event).includes(args[1])) ? 'Kept' : own.length ? 'Deleted' : 'Not found';
+        }
+        const at = `${args[3]}-${args[4]}-${args[5]} ${args[6]}:${args[7]}`;
+        const event = events.find(e => lines(e).includes(args[13])) ?? events.find(e => args[14] && lines(e).includes(args[14]));
+        if (!event) { events.push({ at, notes: args[13] }); return 'Synced'; }
+        event.notes = lines(event).map(line => line === args[14] ? args[13] : line).join('\n');
+        event.at = at;
+        return 'Updated';
+    }) as never);
+    const notices: string[] = [];
+    Notice.show = message => { notices.push(message); };
+    t.after(() => { Notice.show = () => {}; });
+    const view = await termDashboard([]);
+    view.plugin.calendarSyncOn = () => true;
+    view.plugin.shiftData.recurringShifts = [weekly(6, '17:00', '21:00')];
+    await view.plugin.smartSyncCalendar();
+    const event = events.find(e => e.at === `2026-12-${noted} 17:0`)!;
+    event.notes = `Bring the key\n${event.notes}\nAsk Tanaka`;
+    const kept = () => notices.filter(text => text.includes('Not deleted from Calendar'));
+    return { view, events, event, kept, on: (d: string) => events.filter(e => e.at.startsWith(d)) };
+}
+
+test('an event with notes is not deleted with its shift: the user is told which one, once, and it goes when the notes do', async t => {
+    const { view, events, event, kept } = await notedWeekly(t);
+    const { plugin } = view;
+    plugin.shiftData.recurringShifts = [];
+    await plugin.syncChangedRule('w6');
+    assert.deepEqual(events, [event]);
+    assert.equal(kept().length, 1);
+    assert.match(kept()[0], /2026-12-12 17:00–21:00 Store A/);
+    assert.deepEqual(Object.values(plugin.shiftData.calendarSyncState).map(r => r.status), ['kept']);
+    await plugin.smartSyncCalendar();
+    assert.deepEqual([kept().length, events.length], [1, 1], 'not said again');
+    event.notes = event.notes.split('\n')[1];
+    await plugin.smartSyncCalendar();
+    assert.deepEqual([events, plugin.shiftData.calendarSyncState], [[], {}]);
+});
+
+test('deleting a single shift whose event has notes says so and keeps its record', async t => {
+    const { view, events, kept } = await notedWeekly(t);
+    const single = day('2026-12-10', '10:00', '12:00');
+    view.plugin.shiftData.shifts.push(single);
+    await view.plugin.syncShiftToCalendar(single);
+    events.at(-1)!.notes += '\nNote';
+    await view.plugin.deleteShiftFromCalendar(single);
+    assert.match(kept().join(), /2026-12-10 10:00–12:00/);
+    assert.equal(view.plugin.hasShiftCalendarRecord(single.id), true);
+    assert.equal(events.at(-1)!.at, '2026-12-10 10:0');
+});
+
+for (const live of [true, false]) {
+    test(`changing one day of a weekly shift moves its event and keeps the notes, ${live ? 'at once' : 'at the next sync'}`, async t => {
+        const { view, event, kept, on } = await notedWeekly(t, 5);
+        const { plugin } = view;
+        plugin.calendarSyncOn = () => live;
+        const form = openForm(t, view, 'is-recurring');
+        const [rule] = plugin.shiftData.recurringShifts;
+        form.all().filter(el => el.type === 'time')[0].value = '18:00';
+        form.find('dropdown').value = 'Store A';
+        await form.find('mod-cta').click();
+        assert.deepEqual(rule.exceptions, ['2026-12-05']);
+        if (!live) await plugin.smartSyncCalendar();
+        const [single] = plugin.shiftData.shifts;
+        assert.deepEqual(on('2026-12-5 '), [event]);
+        assert.deepEqual([event.at, event.notes], ['2026-12-5 18:0', `Bring the key\nJWS_SHIFT_ID:${single.id}\nAsk Tanaka`]);
+        assert.deepEqual([kept(), single.replaces], [[], undefined]);
+        assert.equal(plugin.hasShiftCalendarRecord(`recurring::${rule.id}::2026-12-05`), false);
+    });
+}

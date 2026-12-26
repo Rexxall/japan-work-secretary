@@ -730,7 +730,10 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         }
 
         const manualShift = this.shiftData.shifts.find(candidate => candidate.id === shift.id);
-        if (manualShift) manualShift.isSynced = true;
+        if (manualShift) {
+            manualShift.isSynced = true;
+            delete manualShift.replaces;
+        }
     }
 
     private recordCalendarSyncFailure(shift: Shift, failedAt: string) {
@@ -767,6 +770,34 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
 
         const manualShift = this.shiftData.shifts.find(candidate => candidate.id === shift.id);
         if (manualShift) manualShift.isSynced = false;
+    }
+
+    /**
+     * Events left in Calendar because the user wrote notes in them. The record stays, so a later sync removes the event
+     * once the notes are gone, and the user is told once.
+     */
+    private recordKeptEvents(shifts: Shift[]) {
+        const calendarName = this.settings.calendarName.trim();
+        const news = shifts.filter(shift => {
+            const previous = getCalendarSyncRecord(this.shiftData.calendarSyncState, shift.id, calendarName);
+            const { id, date, startTime, endTime, storeName } = shift;
+            invalidateCalendarSyncRecord(this.shiftData.calendarSyncState, id, calendarName);
+            this.shiftData.calendarSyncState[buildCalendarSyncStateKey(id, calendarName)] = {
+                fingerprint: previous?.fingerprint ?? buildCalendarSyncFingerprint(shift, calendarName, this.settings.eventTitlePrefix),
+                syncedAt: previous?.syncedAt ?? new Date().toISOString(),
+                status: 'kept',
+                calendarName,
+                source: previous?.source ?? (parseRecurringInstanceId(id) ? 'recurring' : 'manual'),
+                shift: previous?.shift ?? { id, date, startTime, endTime, storeName }
+            };
+            return previous?.status !== 'kept';
+        });
+        if (news.length === 0) return;
+        const list = news.map(shift => `${shift.date} ${shift.startTime}–${shift.endTime} ${shift.storeName}`).join('\n');
+        new Notice(tr(
+            `Not deleted from Calendar, because you wrote notes in the event. Delete it there yourself if you no longer need it:\n${list}`,
+            `日历里的这些事件写有你的备注，所以没有删。不需要的话，请自己在日历里删掉：\n${list}`
+        ), 0);
     }
 
     isShiftCalendarSynced(shift: Shift): boolean {
@@ -849,8 +880,8 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         this.calendarSyncInProgress = true;
         try {
             const service = new MacCalendarSync(this.settings.calendarName, this.settings.eventTitlePrefix);
-            await service.deleteShift(shift);
-            invalidateCalendarSyncRecord(
+            if (await service.deleteShift(shift) === 'kept') this.recordKeptEvents([shift]);
+            else invalidateCalendarSyncRecord(
                 this.shiftData.calendarSyncState,
                 shift.id,
                 this.settings.calendarName
@@ -962,22 +993,6 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             const service = new MacCalendarSync(this.settings.calendarName, this.settings.eventTitlePrefix);
             const syncedAt = new Date().toISOString();
 
-            for (const orphan of orphans) {
-                try {
-                    const action = await service.deleteShift(orphan.shift);
-                    if (action === 'deleted') summary.deleted += 1;
-                    else summary.skipped += 1;
-                    invalidateCalendarSyncRecord(
-                        this.shiftData.calendarSyncState,
-                        orphan.shift.id,
-                        this.settings.calendarName
-                    );
-                } catch (error) {
-                    summary.failed += 1;
-                    console.error(`Calendar delete failed for ${orphan.shift.id}.`, error);
-                }
-            }
-
             for (const item of plan.toSync) {
                 try {
                     const action = await service.syncShift(item.shift);
@@ -989,6 +1004,29 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
                     console.error(`Calendar sync failed for ${item.shift.id}.`, error);
                 }
             }
+
+            // After the writes: a changed day of a weekly shift has taken over its old event by now.
+            const kept: Shift[] = [];
+            for (const orphan of orphans) {
+                try {
+                    const action = await service.deleteShift(orphan.shift);
+                    if (action === 'deleted') summary.deleted += 1;
+                    else summary.skipped += 1;
+                    if (action === 'kept') {
+                        kept.push(orphan.shift);
+                        continue;
+                    }
+                    invalidateCalendarSyncRecord(
+                        this.shiftData.calendarSyncState,
+                        orphan.shift.id,
+                        this.settings.calendarName
+                    );
+                } catch (error) {
+                    summary.failed += 1;
+                    console.error(`Calendar delete failed for ${orphan.shift.id}.`, error);
+                }
+            }
+            this.recordKeptEvents(kept);
 
             this.shiftData.lastSyncAttemptTime = syncedAt;
             if (summary.failed === 0) {

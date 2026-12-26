@@ -272,6 +272,7 @@ test('Calendar result values map to created and updated', () => {
     assert.throws(() => normalizeCalendarSyncAction('Unknown'), /Unexpected Calendar sync result/);
     assert.equal(normalizeCalendarDeleteAction('Deleted'), 'deleted');
     assert.equal(normalizeCalendarDeleteAction('Not found'), 'not-found');
+    assert.equal(normalizeCalendarDeleteAction('Kept'), 'kept');
 });
 
 test('Calendar deletion targets only the plugin event marker', async () => {
@@ -288,6 +289,10 @@ test('Calendar deletion targets only the plugin event marker', async () => {
     assert.deepEqual(capturedArgs, ['Arubaito', 'JWS_SHIFT_ID:shift-1']);
     assert.match(capturedScript, /description is eventMarker/);
     assert.doesNotMatch(capturedScript, /dayEvents|theSummary/);
+    // Only an event that holds nothing but the marker is deleted; one with notes is reported.
+    assert.equal((capturedScript.match(/^\s*delete /gm) ?? []).length, 1);
+    assert.match(capturedScript, /delete item eventIndex of markedEvents/);
+    assert.match(capturedScript, /my notedEvent\(targetCalendar, eventMarker\) is not missing value then return "Kept"/);
 });
 
 test('batch sync continues after an item fails and returns accurate counts', async () => {
@@ -339,7 +344,8 @@ test('sync leaves unrelated events alone, even at the same time or with a longer
     assert.doesNotMatch(capturedScript, /dayEvents|summary of anEvent/);
     // An event with the user's notes is found by its marker line, and the notes are never overwritten.
     assert.match(capturedScript, /paragraphs of \(description of anEvent as text\)\) contains eventMarker/);
-    assert.doesNotMatch(capturedScript, /set description of/);
+    assert.equal((capturedScript.match(/set description of/g) ?? []).length, 1);
+    assert.match(capturedScript, /set description of targetEvent to my replaceLine\(description of targetEvent as text, replacedMarker, eventMarker\)/);
     // An error looking up a marker must not be mistaken for a missing event.
     assert.doesNotMatch(capturedScript, /\btry\s+set markedEvents/);
 });

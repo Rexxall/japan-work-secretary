@@ -1986,6 +1986,8 @@ class EditShiftModal extends Modal {
             if (this.replaces) {
                 const skipped = this.replaces.exceptions ??= [];
                 if (!skipped.includes(this.shift.date)) skipped.push(this.shift.date);
+                const replacedId = buildRecurringInstanceId(this.replaces.id, this.shift.date);
+                if (this.plugin.hasShiftCalendarRecord(replacedId)) this.shift.replaces = replacedId;
                 this.plugin.shiftData.shifts.push(this.shift);
                 this.replaces = undefined;
             }

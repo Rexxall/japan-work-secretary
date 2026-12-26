@@ -13,12 +13,15 @@ export interface Shift {
     isSynced?: boolean; // Track if synced to calendar
     /** Sample shift loaded from the empty dashboard; never synced or exported, removed together. */
     isSample?: boolean;
+    /** Until this shift is in Calendar: the weekly day it was made from, whose event it takes over with the user's notes. */
+    replaces?: string;
 }
 
 export interface CalendarSyncRecord {
     fingerprint: string;
     syncedAt: string;
-    status?: 'synced' | 'failed';
+    /** 'kept': the shift is gone, but its event has the user's notes and was left in Calendar. */
+    status?: 'synced' | 'failed' | 'kept';
     failedAt?: string;
     calendarName?: string;
     source?: 'manual' | 'recurring';

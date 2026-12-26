@@ -46,7 +46,8 @@ export class Modal {
     close() {}
 }
 
-/** Notices are not shown in tests. */
+/** Notices are not shown in tests; one that checks them sets `show`. */
 export class Notice {
-    constructor(_message?: string, _timeout?: number) {}
+    static show: (message: string) => void = () => {};
+    constructor(message = '', _timeout?: number) { Notice.show(message); }
 }
