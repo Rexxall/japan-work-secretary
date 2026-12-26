@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Recommended models are up to date: Claude Sonnet 5.6, Claude Opus 5.6 and GPT-6.2 Sol. A model you already chose stays as it is.
+
 ## 1.11.1
 
 - Fixed: the check list for AI-read rosters now counts weekly shifts and splits night shifts at midnight in the 28-hour check.
