@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { App, PluginManifest } from 'obsidian';
-import { Platform, net } from './shims/obsidian';
+import { Notice, Platform, net } from './shims/obsidian';
 import JapanWorkSecretaryPlugin from '../src/main';
 import { MacCalendarSync } from '../src/macCalendarSync';
 import { DashboardView } from '../src/dashboardView';
@@ -144,7 +144,7 @@ test('what was entered while data.json could not be read is added to what it hol
     const files = new Map([[PATH, fileOf(shift('a'))]]);
     const { plugin, state, add, saved, ids } = await start(files, true);
     plugin.settings.storeConfigs.push(store('Bakery') as never);
-    plugin.settings.vacationPeriods.push('2026-12-20~2026-12-31');
+    plugin.settings.vacationPeriods = ['2026-12-20~2026-12-31'];
     await plugin.loadSampleWeek();
     await add(shift('b', '15:00', '17:00'));
     // The same shift as one in the file, entered again.
@@ -290,4 +290,76 @@ test('shifts sent to Calendar before the whole file arrived keep their records',
     files.set(PATH, fileOf(shift('a')));
     await plugin.onExternalSettingsChange();
     assert.deepEqual(Object.keys(saved().data.calendarSyncState).sort(), ['Work::a', 'Work::gone', 'Work::new']);
+});
+
+const holidays = () => ({ json: { '2027-01-01': '元日' } });
+
+for (const how of ['the file change', 'the next save'] as const) {
+    test(`a new device: data.json arriving after a shift was added is joined, seen at ${how}`, async t => {
+        net.handler = holidays;
+        t.after(() => { net.handler = () => { throw new Error('No network in tests.'); }; });
+        const files = new Map<string, string>();
+        const { plugin, state, add, ids, saved } = await start(files);
+        assert.equal(files.size, 0, 'starting writes nothing that could compete with the file on its way');
+        await add(shift('new', '15:00', '16:00'));
+        files.set(PATH, fileOf(shift('a'), shift('b', '13:00', '14:00')));
+        state.writes = 0;
+        if (how === 'the file change') await plugin.onExternalSettingsChange();
+        else await add(shift('later', '20:30', '21:00'));
+        assert.deepEqual(ids(), how === 'the next save' ? ['a', 'b', 'later', 'new'] : ['a', 'b', 'new']);
+        assert.deepEqual([saved().settings.calendarName, saved().settings.storeConfigs.map(s => s.name), state.writes], ['Work', ['Cafe'], 1]);
+        await plugin.onExternalSettingsChange();
+        assert.equal(state.writes, 1);
+        plugin.shiftData.shifts = plugin.shiftData.shifts.filter(s => s.id !== 'a');
+        await plugin.saveDataStore();
+        assert.ok(!ids().includes('a'), 'saving is as usual from here on');
+    });
+}
+
+test('a new install: one read and one write per change, no check every minute, no notice, no marker', async t => {
+    net.handler = holidays;
+    const shown = t.mock.method(Notice, 'show', () => {});
+    t.after(() => { net.handler = () => { throw new Error('No network in tests.'); }; });
+    const files = new Map<string, string>();
+    const { plugin, state, add, ids } = await start(files);
+    assert.deepEqual([state.reads, state.writes], [1, 0]);
+    await add(shift('one'));
+    await add(shift('two', '13:00', '14:00'));
+    assert.deepEqual([state.reads, state.writes], [3, 2]);
+    for (let minute = 0; minute < 5; minute++) await plugin.catchUp();
+    assert.deepEqual([state.reads, state.writes], [3, 2]);
+    // Obsidian may report the plugin's own save.
+    await plugin.onExternalSettingsChange();
+    assert.deepEqual([state.reads, state.writes, ids()], [4, 2, ['one', 'two']]);
+    assert.equal(shown.mock.callCount(), 0);
+    assert.deepEqual(Object.keys(JSON.parse(files.get(PATH)!) as object), ['settings', 'data']);
+});
+
+test('after a restart the whole file is still waited for, and the marker goes when it has arrived', async () => {
+    const { plugin: first, files, add } = await halfStarted();
+    first.settings.vacationPeriods = ['2026-12-20~2026-12-31'];
+    await add(shift('more', '17:00', '17:30'));
+    const marker = () => (JSON.parse(files.get(PATH)!) as { awaitingSince?: string }).awaitingSince;
+    assert.equal(marker(), today);
+    const { plugin, state, ids, saved } = await start(files);
+    assert.deepEqual(plugin.shiftData.shifts.map(s => s.id), ['new', 'more']);
+    await plugin.catchUp();
+    assert.equal(marker(), today);
+    files.set(PATH, fileOf(shift('a')));
+    state.writes = 0;
+    await plugin.catchUp();
+    assert.deepEqual([ids(), marker(), state.writes], [['a', 'more', 'new'], undefined, 1]);
+    assert.deepEqual([saved().settings.vacationPeriods, saved().settings.storeConfigs.map(s => s.name)], [['2026-08-01~2026-08-31', '2026-12-20~2026-12-31'], ['Cafe']]);
+});
+
+test('a marker older than a week is dropped with the next save', async () => {
+    const old = { ...JSON.parse(fileOf(shift('a'))) as object, awaitingSince: moment().subtract(8, 'days').format('YYYY-MM-DD') };
+    const files = new Map([[PATH, JSON.stringify(old)]]);
+    const { plugin, state, saved } = await start(files);
+    state.reads = 0;
+    await plugin.catchUp();
+    assert.equal(state.reads, 0);
+    await plugin.saveDataStore();
+    assert.equal('awaitingSince' in saved(), false);
+    assert.deepEqual(plugin.shiftData.shifts.map(s => s.id), ['a']);
 });

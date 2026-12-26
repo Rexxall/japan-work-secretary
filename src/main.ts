@@ -33,7 +33,7 @@ import { migrateAiSettings, preferReadableKey } from './ai/migrate';
 import type { AiClient, AiSlot } from './vendor/rex-ai-kit/index';
 import { TaskProgress } from './ai/progress';
 import { DiskRead, readDataFile, setAside } from './dataFile';
-import { SavedData, joinEntered } from './joinData';
+import { SavedData, contentKey, joinEntered } from './joinData';
 
 export interface JapanWorkSecretaryPluginData {
     settings: JapanWorkSecretarySettings;
@@ -56,6 +56,9 @@ interface CalendarSyncOptions {
     label?: string;
 }
 
+/** How long the rest of a file set aside unread may still arrive after a restart. */
+const AWAIT_DAYS = 7;
+
 const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', heic: 'image/heic' };
 
 export function errorMessage(error: unknown): string {
@@ -76,10 +79,12 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
     /** data.json could not be read at the start: the shifts and settings in use lack what the file holds. */
     private unread = false;
     /**
-     * What was saved here since the start, when data.json was replaced without ever having been read. The whole file may
-     * still arrive from a sync tool; anything not in here is it.
+     * What was saved here since the start, when data.json was not there or was replaced without ever having been read.
+     * The whole file may still arrive from a sync tool; anything not in here is it.
      */
     private ownWrites: Set<string> | null = null;
+    /** The day data.json was set aside unread. Saved with the data, so a restart does not forget to wait for the whole file. */
+    private awaitingSince: string | undefined;
     /** A save is waiting, because data.json could neither be read nor copied. */
     private held = false;
     /** The settings in use right after loading, to tell what was entered while data.json could not be read. */
@@ -176,8 +181,14 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         const disk = await readDataFile(() => this.loadData(), false);
         this.onDisk = disk.state !== 'missing';
         this.unread = disk.state === 'unreadable';
-        const migrated = this.useData(disk.state === 'ok' ? disk.data : null);
+        const saved: Partial<SavedData> | null = disk.state === 'ok' ? disk.data : null;
+        const since = saved?.awaitingSince;
+        this.awaitingSince = since && moment().diff(moment(since, 'YYYY-MM-DD'), 'days') < AWAIT_DAYS ? since : undefined;
+        this.ownWrites = this.awaitingSince ? new Set([contentKey(saved)]) : disk.state === 'missing' ? new Set() : null;
+        // While waiting, what is saved was all entered after the defaults.
+        let migrated = this.useData(this.awaitingSince ? null : saved);
         this.loadedSettings = JSON.parse(JSON.stringify(this.getSerializableSettings())) as JapanWorkSecretarySettings;
+        if (this.awaitingSince) migrated = this.useData(saved);
         return migrated;
     }
 
@@ -264,25 +275,34 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             const disk = await this.readToReplace();
             if (!disk) return;
             if (disk.state === 'ok' && (this.unread || this.isArrival(disk.data))) this.takeIn(disk.data);
-            else if (this.unread) this.ownWrites = new Set();
+            else if (this.unread) {
+                this.ownWrites = new Set();
+                this.awaitingSince = moment().format('YYYY-MM-DD');
+            }
             await this.write();
         });
         await this.nextSave;
     }
 
-    /** For what the plugin fetched by itself: kept in memory while data.json cannot be read, and saved with the next change. */
+    /** For what the plugin fetched by itself: kept in memory while data.json is not there or cannot be read, and saved with the next change. */
     async saveFetched() {
-        if (!this.unread) await this.saveDataStore();
+        if (!this.unread && this.onDisk) await this.saveDataStore();
     }
 
     /** data.json changed outside this window, for example by a sync tool. */
     async onExternalSettingsChange() {
-        await this.catchUp();
+        if (this.held) await this.saveDataStore();
+        else await this.takeArrival();
     }
 
-    /** Also once a minute: a save that had to wait, or a file that could not be read at the start, gets another try. */
+    /** Once a minute: a save that had to wait, or a file that could not be read at the start, gets another try. */
     async catchUp() {
-        if (this.held) return this.saveDataStore();
+        if (this.held) await this.saveDataStore();
+        // A new install has nothing to wait for: there a file that arrives is noticed when it changes or at the next save.
+        else if (this.unread || this.awaitingSince) await this.takeArrival();
+    }
+
+    private async takeArrival() {
         // A running Calendar sync saves when it ends, which looks at the file too.
         if ((!this.unread && !this.ownWrites) || this.calendarSyncInProgress) return;
         await this.inTurn(async () => {
@@ -295,7 +315,7 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
 
     /** Whether this is the file that could not be read at the start, not something saved here since. */
     private isArrival(file: Partial<SavedData>): boolean {
-        return !!this.ownWrites && (!!file.data || !!file.settings) && !this.ownWrites.has(JSON.stringify(file));
+        return !!this.ownWrites && (!!file.data || !!file.settings) && !this.ownWrites.has(contentKey(file));
     }
 
     /**
@@ -340,14 +360,15 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         this.ai = createAiClient(this.app.secretStorage, this.settings.modelCache);
         this.unread = false;
         this.ownWrites = null;
+        this.awaitingSince = undefined;
         this.refreshDashboards();
         return added;
     }
 
     private async write() {
-        const saved = { settings: this.getSerializableSettings(), data: this.shiftData };
+        const saved: SavedData = { settings: this.getSerializableSettings(), data: this.shiftData, ...(this.awaitingSince && { awaitingSince: this.awaitingSince }) };
         // Noted before writing: the change is announced while it is being written.
-        this.ownWrites?.add(JSON.stringify(saved));
+        this.ownWrites?.add(contentKey(saved));
         await this.saveData(saved);
         this.onDisk = true;
         this.unread = false;
@@ -412,7 +433,8 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         this.settings.holidayCache = normalized;
         this.settings.holidayCacheUpdatedAt = Date.now();
         HolidayUtility.setHolidayCache(normalized);
-        await this.saveSettings();
+        if (force) await this.saveSettings();
+        else await this.saveFetched();
     }
 	
     /**

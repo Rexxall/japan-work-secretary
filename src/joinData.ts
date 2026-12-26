@@ -5,6 +5,16 @@ import type { JapanWorkSecretarySettings } from './settings';
 export interface SavedData {
 	settings: Partial<JapanWorkSecretarySettings>;
 	data: Partial<JapanWorkSecretaryData>;
+	/** The day an unreadable data.json was replaced by this one; removed once the whole file has arrived. Earlier versions ignore it. */
+	awaitingSince?: string;
+}
+
+/** A short key for saved content, to recognise it when it is read again. */
+export function contentKey(saved: unknown): string {
+	const text = JSON.stringify(saved);
+	let hash = 0;
+	for (let i = 0; i < text.length; i++) hash = (Math.imul(hash, 31) + text.charCodeAt(i)) | 0;
+	return `${text.length}:${hash}`;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
