@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.11.0
+
+- Fixed: the check list for AI-read rosters now counts weekly shifts and splits night shifts at midnight in the 28-hour check.
+- Fixed: a roster row that overlaps a shift you already have is marked. At the same store it starts unticked, so you choose; nothing is deleted.
+- Fixed: a roster without a year is read as the dates closest to today, so a January roster read in December lands in January next year. Dates more than half a year away ask you to check the year.
+- Fixed: adding a night shift also checks the 7 days, and the 8-hour long-vacation limit, of the next day.
+- Fixed: exactly 28 hours is no longer reported as over.
+- Fixed: adding a shift now notices overlaps with night shifts from the day before and with weekly shifts.
+- Fixed: opening one day of a weekly shift and closing the form no longer adds an extra shift.
+- Changed: overtime in a week that runs across two months is no longer lost, and is paid at the rate of the day it was worked.
+- Changed: paid leave is paid for the hours scheduled that day instead of a fixed 8, and no longer counts toward overtime.
+- Changed: the daily commuting allowance is added once a day per store.
+- Fixed: .ics files write a 24:00 end as midnight of the next day.
+- Fixed: AI settings from before 1.9.0 are kept when updating, stores saved without wage bands keep their own rates, and a new wage band starts on today's local date.
+
 ## 1.10.1
 
 - **A shift of zero hours at midnight stays zero.** Editing a saved 24:00–00:00 shift turned it into a 24-hour shift with pay. Such a shift no longer hides a full-day shift in the roster review either.
