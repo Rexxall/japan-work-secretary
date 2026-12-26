@@ -571,7 +571,7 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         const calendarName = this.settings.calendarName.trim();
         const stateKey = buildCalendarSyncStateKey(shift.id, calendarName);
         this.shiftData.calendarSyncState[stateKey] = {
-            fingerprint: buildCalendarSyncFingerprint(shift, this.settings.calendarName),
+            fingerprint: buildCalendarSyncFingerprint(shift, this.settings.calendarName, this.settings.eventTitlePrefix),
             syncedAt,
             status: 'synced',
             calendarName,
@@ -607,7 +607,7 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             calendarName
         );
         this.shiftData.calendarSyncState[stateKey] = {
-            fingerprint: previous?.fingerprint || buildCalendarSyncFingerprint(shift, calendarName),
+            fingerprint: previous?.fingerprint || buildCalendarSyncFingerprint(shift, calendarName, this.settings.eventTitlePrefix),
             syncedAt: previous?.syncedAt || failedAt,
             status: 'failed',
             failedAt,
@@ -641,7 +641,7 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             this.settings.calendarName
         );
         return record?.status !== 'failed' &&
-            record?.fingerprint === buildCalendarSyncFingerprint(shift, this.settings.calendarName);
+            record?.fingerprint === buildCalendarSyncFingerprint(shift, this.settings.calendarName, this.settings.eventTitlePrefix);
     }
 
     hasShiftCalendarRecord(shiftId: string): boolean {

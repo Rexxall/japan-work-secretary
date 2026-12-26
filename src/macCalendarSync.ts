@@ -100,7 +100,9 @@ export class MacCalendarSync {
             set theLocation to item 3 of argv
             set eventMarker to item 14 of argv
 
+            -- The 29th through 31st can roll into the following month before the day is assigned.
             set startDate to (current date)
+            set day of startDate to 1
             set year of startDate to (item 4 of argv as integer)
             set month of startDate to (item 5 of argv as integer)
             set day of startDate to (item 6 of argv as integer)
@@ -108,6 +110,7 @@ export class MacCalendarSync {
             set seconds of startDate to 0
 
             set endDate to (current date)
+            set day of endDate to 1
             set year of endDate to (item 9 of argv as integer)
             set month of endDate to (item 10 of argv as integer)
             set day of endDate to (item 11 of argv as integer)
@@ -127,28 +130,22 @@ export class MacCalendarSync {
                     error "Calendar \\"" & targetCalName & "\\" not found."
                 end if
 
+                -- Only the marker identifies our event. A matching time and title may be personal.
                 set targetEvent to missing value
-
-                try
-                    set markedEvents to (events of targetCalendar whose description contains eventMarker)
-                    if (count of markedEvents) > 0 then
-                        set targetEvent to item 1 of markedEvents
-                    end if
-                end try
-
-                -- Get all events for that specific day to be safe
-                set startOfDay to (startDate - (time of startDate))
-                set endOfDay to (startOfDay + 86399)
-
-                if targetEvent is missing value then
-                    set dayEvents to (events of targetCalendar whose start date is greater than or equal to startOfDay and start date is less than or equal to endOfDay)
-
-                    repeat with anEvent in dayEvents
-                        if (summary of anEvent is theSummary) and (start date of anEvent is startDate) then
-                            set targetEvent to anEvent
-                            exit repeat
-                        end if
-                    end repeat
+                set markedEvents to (events of targetCalendar whose description is eventMarker)
+                if (count of markedEvents) > 0 then
+                    set targetEvent to item 1 of markedEvents
+                else
+                    -- Our event with the user's notes added below or above the marker line.
+                    try
+                        set notedEvents to (events of targetCalendar whose description contains eventMarker)
+                        repeat with anEvent in notedEvents
+                            if (paragraphs of (description of anEvent as text)) contains eventMarker then
+                                set targetEvent to contents of anEvent
+                                exit repeat
+                            end if
+                        end repeat
+                    end try
                 end if
 
                 if targetEvent is missing value then
@@ -159,11 +156,11 @@ export class MacCalendarSync {
                     end tell
                     return "Synced"
                 else
+                    -- The description already holds the marker; anything else in it is the user's.
                     set summary of targetEvent to theSummary
                     set start date of targetEvent to startDate
                     set end date of targetEvent to endDate
                     set location of targetEvent to theLocation
-                    set description of targetEvent to eventMarker
                     return "Updated"
                 end if
             end tell

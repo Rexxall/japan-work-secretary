@@ -1925,7 +1925,7 @@ class EditShiftModal extends Modal {
         storeSelect.onchange = updatePreview;
 
         const foot = contentEl.createDiv({ cls: 'ap-modal-foot' });
-        if (this.plugin.calendarSyncOn()) foot.createDiv({ cls: 'ap-foot-note', text: tr('Saving also updates the calendar event.', '保存时会同时更新日历事件。') });
+        if (!this.shift.isSample && this.plugin.calendarSyncOn()) foot.createDiv({ cls: 'ap-foot-note', text: tr('Saving also updates the calendar event.', '保存时会同时更新日历事件。') });
         const cancelBtn = foot.createEl('button', { text: tr('Cancel', '取消') });
         cancelBtn.onClickEvent(() => this.close());
         const saveBtn = foot.createEl('button', { text: tr('Save', '保存'), cls: 'mod-cta' });
@@ -1975,7 +1975,7 @@ class EditShiftModal extends Modal {
             new Notice(tr('Shift updated.', '班次已更新。'));
 
             // Calendar sync uses macOS Calendar; elsewhere the shift is only saved.
-            if (this.plugin.calendarSyncOn()) {
+            if (!this.shift.isSample && this.plugin.calendarSyncOn()) {
                 try {
                     await this.plugin.syncShiftToCalendar(this.shift);
                     new Notice(tr('Synced to calendar.', '已同步到日历。'));

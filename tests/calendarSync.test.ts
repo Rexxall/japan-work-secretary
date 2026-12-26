@@ -320,3 +320,63 @@ test('fingerprint ignores the default title prefix but changes with a custom one
     assert.equal(buildCalendarSyncFingerprint(base, 'Work', '打工'), legacy);
     assert.notEqual(buildCalendarSyncFingerprint(base, 'Work', 'シフト'), legacy);
 });
+
+test('sync leaves unrelated events alone, even at the same time or with a longer marker', async () => {
+    const service = new MacCalendarSync('Work') as any;
+    let capturedScript = '';
+    let capturedArgs: string[] = [];
+    service.executeAppleScript = async (script: string, args: string[]) => {
+        capturedScript = script;
+        capturedArgs = args;
+        return 'Created';
+    };
+    await service.syncShift(shift({ id: 'abc' }));
+    assert.equal(capturedArgs[13], 'JWS_SHIFT_ID:abc');
+    assert.match(capturedScript, /whose description is eventMarker/);
+    assert.doesNotMatch(capturedScript, /dayEvents|summary of anEvent/);
+    // An event with the user's notes is found by its marker line, and the notes are never overwritten.
+    assert.match(capturedScript, /paragraphs of \(description of anEvent as text\)\) contains eventMarker/);
+    assert.doesNotMatch(capturedScript, /set description of/);
+    // An error looking up a marker must not be mistaken for a missing event.
+    assert.doesNotMatch(capturedScript, /\btry\s+set markedEvents/);
+});
+
+test('calendar dates start on day one before changing month or year, including the end of a night shift', async () => {
+    const service = new MacCalendarSync('Work') as any;
+    let script = '';
+    let fields: string[] = [];
+    service.executeAppleScript = async (s: string, args: string[]) => {
+        script = s;
+        fields = args;
+        return 'Created';
+    };
+    await service.syncShift(shift({ date: '2027-01-31', startTime: '21:00', endTime: '02:00' }));
+    assert.deepEqual(fields.slice(3, 13), ['2027', '1', '31', '21', '0', '2027', '2', '1', '2', '0']);
+    for (const name of ['startDate', 'endDate']) {
+        const reset = script.indexOf('set day of ' + name + ' to 1');
+        assert.ok(reset > script.indexOf('set ' + name + ' to (current date)') && reset < script.indexOf('set year of ' + name));
+        assert.ok(reset < script.indexOf('set month of ' + name));
+    }
+});
+
+test('a manual shift ending at midnight replaces its weekly instance across New Year', () => {
+    const date = '2026-12-31';
+    const manual = shift({ id: 'manual', date, startTime: '20:00', endTime: '24:00' });
+    const weekly: RecurringShift = { id: 'week', dayOfWeek: 4, startTime: '20:00', endTime: '00:00', storeName: manual.storeName };
+    const different = { ...weekly, id: 'second-store', storeName: 'Store C' };
+    for (const all of [false, true]) {
+        const result = collectCalendarSyncShifts(data({ shifts: [manual], recurringShifts: [weekly, different] }), date, '2027-01-01', all, recurringFactory);
+        assert.deepEqual(result.map(s => s.id).sort(), ['manual', buildRecurringInstanceId(different.id, date)].sort());
+    }
+});
+
+test('a sample cannot hide a real weekly shift and equivalent weekly rules produce only one event', () => {
+    const date = '2026-12-31';
+    const sample = shift({ date, isSample: true });
+    const weekly: RecurringShift = { id: 'week', dayOfWeek: 4, startTime: sample.startTime, endTime: sample.endTime, storeName: sample.storeName };
+    const collect = (shifts: Shift[], recurringShifts: RecurringShift[]) =>
+        collectCalendarSyncShifts(data({ shifts, recurringShifts }), date, date, false, recurringFactory).map(s => s.id);
+    const expected = [buildRecurringInstanceId(weekly.id, date)];
+    assert.deepEqual(collect([sample], [weekly]), expected);
+    assert.deepEqual(collect([], [weekly, { ...weekly, id: 'copy' }]), expected);
+});

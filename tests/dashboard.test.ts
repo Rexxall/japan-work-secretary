@@ -8,6 +8,7 @@ import { ShiftReviewModal } from '../src/reviewModal';
 import { JapanWorkSecretarySettingTab } from '../src/settings';
 import { Shift } from '../src/data';
 import { moment } from '../src/time';
+import { MacCalendarSync } from '../src/macCalendarSync';
 
 /** Only the elements used by the calendar, shift forms and time card. */
 class Element {
@@ -386,4 +387,47 @@ test('a new wage band starts on the local date, also before 09:00 in Japan', asy
     } finally {
         if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
     }
+});
+
+test('editing a sample shift never promises or triggers a Calendar write', async t => {
+    const view = await termDashboard([day(date, '13:00', '14:00', { isSample: true })]);
+    view.plugin.calendarSyncOn = () => true;
+    let calls = 0;
+    view.plugin.syncShiftToCalendar = async () => { calls++; return 'created'; };
+    const form = openForm(t, view, 'jws-shift');
+    form.find('dropdown').value = 'Store A';
+    await form.find('mod-cta').click();
+    assert.equal(calls, 0);
+    assert.doesNotMatch(form.content(), /Saving also updates the calendar event/);
+});
+
+test('smart sync remembers a custom title and notices changing it back to the default', async t => {
+    const view = await termDashboard([day(date, '10:00', '11:00')]);
+    const plugin = view.plugin;
+    const [saved] = plugin.shiftData.shifts;
+    const original = plugin.settings.eventTitlePrefix;
+    const writes = t.mock.method(MacCalendarSync.prototype, 'syncShift', async () => 'updated');
+    plugin.settings.eventTitlePrefix = 'Project';
+    await plugin.syncShiftToCalendar(saved);
+    assert.equal(plugin.isShiftCalendarSynced(saved), true);
+    assert.equal((await plugin.smartSyncCalendar()).skipped, 1);
+    assert.equal(writes.mock.callCount(), 1);
+    plugin.settings.eventTitlePrefix = original;
+    assert.equal(plugin.isShiftCalendarSynced(saved), false);
+    assert.equal((await plugin.smartSyncCalendar()).updated, 1);
+    assert.equal(writes.mock.callCount(), 2);
+});
+
+test('a calendar prefix cannot change while a write is in flight', async () => {
+    const { plugin } = await termDashboard([]);
+    Object.assign(plugin, { register() {}, saveSettings: async () => {}, refreshDashboards() {} });
+    const tab = new JapanWorkSecretarySettingTab({} as never, plugin);
+    Object.assign(tab, { plugin });
+    const original = plugin.settings.eventTitlePrefix;
+    plugin.ensureScheduleMutationAllowed = () => false;
+    await tab.setControlValue('eventTitlePrefix', 'Test');
+    assert.equal(plugin.settings.eventTitlePrefix, original);
+    plugin.ensureScheduleMutationAllowed = () => true;
+    await tab.setControlValue('eventTitlePrefix', 'Test');
+    assert.equal(plugin.settings.eventTitlePrefix, 'Test');
 });

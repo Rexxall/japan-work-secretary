@@ -378,7 +378,7 @@ export class JapanWorkSecretarySettingTab extends PluginSettingTab {
 	async setControlValue(key: string, value: unknown): Promise<void> {
 		const settings = this.plugin.settings;
 		const field = key.split('.').pop() ?? key;
-		if (key === 'calendarName' && !this.plugin.ensureScheduleMutationAllowed()) return;
+		if ((key === 'calendarName' || key === 'eventTitlePrefix') && !this.plugin.ensureScheduleMutationAllowed()) return;
 		let next: unknown = value;
 		if (LIST_KEYS.has(key)) next = lines(value);
 		else if (field === 'aliases') next = asText(value).split(',').map(alias => alias.trim()).filter(Boolean);

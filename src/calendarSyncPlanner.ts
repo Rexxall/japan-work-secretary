@@ -1,4 +1,5 @@
 import { moment } from './time';
+import { sameMomentKey } from './aiParser';
 import {
     CalendarSyncRecord,
     JapanWorkSecretaryData,
@@ -106,6 +107,8 @@ export function collectCalendarSyncShifts(
         .map(shift => ({ ...shift }));
 
     const shifts = [...selectedManualShifts];
+    // Match the dashboard's one-off overrides, including equivalent ways of writing midnight.
+    const taken = new Set(selectedManualShifts.map(shift => `${shift.storeName}|${sameMomentKey(shift)}`));
     const rangeStart = moment(startDate, 'YYYY-MM-DD', true);
     const rangeEnd = moment(endDate, 'YYYY-MM-DD', true);
 
@@ -123,14 +126,9 @@ export function collectCalendarSyncShifts(
             if (rule.endDate && dateStr > rule.endDate) continue;
             if (rule.exceptions?.includes(dateStr)) continue;
 
-            const exactManualOverrideExists = data.shifts.some(shift =>
-                shift.date === dateStr &&
-                shift.startTime === rule.startTime &&
-                shift.endTime === rule.endTime &&
-                shift.storeName === rule.storeName
-            );
-
-            if (!exactManualOverrideExists) {
+            const key = `${rule.storeName}|${sameMomentKey({ date: dateStr, startTime: rule.startTime, endTime: rule.endTime })}`;
+            if (!taken.has(key)) {
+                taken.add(key);
                 shifts.push(createRecurringShift(dateStr, rule));
             }
         }
