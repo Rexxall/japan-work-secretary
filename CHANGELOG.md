@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.11.0
+## 1.11.1
 
 - Fixed: the check list for AI-read rosters now counts weekly shifts and splits night shifts at midnight in the 28-hour check.
 - Fixed: a roster row that overlaps a shift you already have is marked. At the same store it starts unticked, so you choose; nothing is deleted.
