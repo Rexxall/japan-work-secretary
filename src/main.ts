@@ -194,6 +194,8 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             if (read.date === '2000-01-03') { rs.startTime = read.startTime; rs.endTime = read.endTime; }
         }
         for (const shift of this.shiftData.shifts) {
+            // Samples are made at a store that is not in settings; one the user moved to a real store is a real shift.
+            if (shift.isSample && knowsStore(this.settings, shift.storeName)) delete shift.isSample;
             // 1.9.2 saved roster times past midnight as they were written (22:00–25:00), which no calculation reads;
             // they become the times it does (22:00–01:00), the same as a roster read now.
             Object.assign(shift, normalizeOvernight(shift));
@@ -725,6 +727,20 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         }
     }
 
+    /**
+     * After a weekly rule changed or was deleted: when its shifts are already in Calendar and shifts go there as they
+     * are saved, bring Calendar in line, so the old events do not stay. Otherwise the next sync does it, and this returns false.
+     */
+    async syncChangedRule(ruleId: string): Promise<boolean> {
+        const calendarName = this.settings.calendarName.trim();
+        const inCalendar = Object.values(this.shiftData.calendarSyncState).some(record =>
+            record.source === 'recurring' && !!record.shift && (record.calendarName || '').trim() === calendarName &&
+            parseRecurringInstanceId(record.shift.id)?.ruleId === ruleId);
+        if (!this.calendarSyncOn() || !inCalendar) return false;
+        await this.smartSyncCalendar();
+        return true;
+    }
+
     async smartSyncCalendar(): Promise<CalendarSyncSummary> {
         return this.syncCalendar({ mode: 'smart' });
     }
@@ -790,7 +806,8 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
                 this.settings.calendarName,
                 startDate,
                 endDate,
-                includeAllManualShifts
+                includeAllManualShifts,
+                this.shiftData.recurringShifts
             );
             const summary: CalendarSyncSummary = {
                 created: 0,

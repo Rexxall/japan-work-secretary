@@ -1,14 +1,17 @@
 import test, { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { Modal, locale } from './shims/obsidian';
+import { Menu, Modal, locale } from './shims/obsidian';
 import { DashboardView } from '../src/dashboardView';
 import JapanWorkSecretaryPlugin from '../src/main';
 import { ParsedShiftDraft } from '../src/aiParser';
 import { ShiftReviewModal } from '../src/reviewModal';
 import { JapanWorkSecretarySettingTab } from '../src/settings';
-import { Shift } from '../src/data';
+import { RecurringShift, Shift } from '../src/data';
 import { moment } from '../src/time';
 import { MacCalendarSync } from '../src/macCalendarSync';
+
+// Tests never reach the Calendar app: a sync that is not mocked fails here.
+Object.assign(MacCalendarSync.prototype, { executeAppleScript: () => Promise.reject(new Error('No Calendar in tests.')) });
 
 /** Only the elements used by the calendar, shift forms and time card. */
 class Element {
@@ -56,7 +59,7 @@ const shift = (date: string, startTime: string, endTime: string): Shift => ({
 
 async function dashboard(shifts: Shift[]) {
     const plugin = new JapanWorkSecretaryPlugin({} as never, {} as never);
-    plugin.loadData = async () => ({ settings: { vacationPeriods: ['2026-12-07~2026-12-13'] }, data: { shifts } });
+    plugin.loadData = async () => ({ settings: { vacationPeriods: ['2026-12-07~2026-12-13'] }, data: { shifts, recurringShifts: [], calendarSyncState: {} } });
     await plugin.loadDataStore();
     const view = new DashboardView({} as never, plugin);
     view.currentViewDate = view.selectedDate = moment(date);
@@ -225,6 +228,44 @@ test('a saved shift under an alias is still the same store', async () => {
     assert.equal(other.ticked, true);
 });
 
+/** The review window itself, to tick rows and press Save. */
+function openReview(view: DashboardView, drafts: ParsedShiftDraft[]) {
+    const state = { closed: 0, confirmed: [] as ParsedShiftDraft[][] };
+    const modal = new ShiftReviewModal({} as never, view.plugin, drafts, 'x', async rows => { state.confirmed.push(rows); });
+    const contentEl = new Element();
+    Object.assign(modal, { contentEl, modalEl: new Element(), setTitle() {}, close() { state.closed++; } });
+    modal.onOpen();
+    type Control = Element & { checked: boolean; disabled: boolean; onchange(): void; onclick(): Promise<void> };
+    const box = () => contentEl.all().find(el => el.type === 'checkbox') as Control;
+    return { state, contentEl, box, tick() { box().checked = true; box().onchange(); }, save: () => (contentEl.find('mod-cta') as Control).onclick() };
+}
+
+test('ticking a roster row of zero hours across midnight does not break the review', async () => {
+    const view = await termDashboard([]);
+    const { tick, contentEl } = openReview(view, [draft('2026-12-18', '24:00', '00:00')]);
+    tick();
+    assert.match(contentEl.content(), /Start and end are the same/);
+    assert.match(contentEl.content(), /Save 1 shift/);
+});
+
+test('a roster row whose times cannot be read cannot be ticked', async () => {
+    const view = await termDashboard([]);
+    const rows = openReview(view, [draft('2026-12-18', '12:60', '47:00')]);
+    assert.equal(rows.box().disabled, true);
+    assert.equal(openReview(view, [draft('2026-12-18', '12:00', '17:00')]).box().disabled, false);
+});
+
+test('saving a roster while Calendar sync runs keeps the review open', async () => {
+    const view = await termDashboard([]);
+    const { state, save } = openReview(view, [draft('2026-12-18', '17:00', '22:00')]);
+    view.plugin['calendarSyncInProgress'] = true;
+    await save();
+    assert.deepEqual([state.closed, state.confirmed.length], [0, 0]);
+    view.plugin['calendarSyncInProgress'] = false;
+    await save();
+    assert.deepEqual([state.closed, state.confirmed[0].length], [1, 1]);
+});
+
 test('a roster row far from today asks to check the year', async () => {
     const view = await termDashboard([]);
     const far = moment().subtract(11, 'months').format('YYYY-MM-DD');
@@ -389,16 +430,145 @@ test('a new wage band starts on the local date, also before 09:00 in Japan', asy
     }
 });
 
+const sampleStore = { isSample: true, storeName: 'Sample store' };
+
 test('editing a sample shift never promises or triggers a Calendar write', async t => {
-    const view = await termDashboard([day(date, '13:00', '14:00', { isSample: true })]);
+    const view = await termDashboard([day(date, '13:00', '14:00', sampleStore)]);
     view.plugin.calendarSyncOn = () => true;
     let calls = 0;
     view.plugin.syncShiftToCalendar = async () => { calls++; return 'created'; };
     const form = openForm(t, view, 'jws-shift');
-    form.find('dropdown').value = 'Store A';
+    form.find('dropdown').value = 'Sample store';
     await form.find('mod-cta').click();
     assert.equal(calls, 0);
     assert.doesNotMatch(form.content(), /Saving also updates the calendar event/);
+    assert.equal(view.plugin.shiftData.shifts[0].isSample, true);
+});
+
+test('a sample moved to a real store is a real shift: it syncs and "Remove samples" leaves it', async t => {
+    const view = await termDashboard([day(date, '13:00', '14:00', sampleStore), day('2026-12-14', '13:00', '14:00', sampleStore)]);
+    const { plugin } = view;
+    Object.assign(plugin, { refreshDashboards() {} });
+    plugin.calendarSyncOn = () => true;
+    const synced: string[] = [];
+    plugin.syncShiftToCalendar = async s => { synced.push(s.storeName); return 'created'; };
+    const form = openForm(t, view, 'jws-shift');
+    const store = form.find('dropdown') as Element & { onchange(): void };
+    store.value = 'Store A';
+    store.onchange();
+    assert.match(form.content(), /Saving also updates the calendar event/);
+    await form.find('mod-cta').click();
+    await plugin.removeSamples();
+    assert.deepEqual(plugin.shiftData.shifts.map(s => [s.date, s.storeName, s.isSample]), [[date, 'Store A', undefined]]);
+    assert.deepEqual(synced, ['Store A']);
+});
+
+test('a sample moved to a real store by an earlier version is a real shift after loading', async () => {
+    const view = await termDashboard([day(date, '13:00', '14:00', { isSample: true }), day('2026-12-14', '13:00', '14:00', sampleStore)]);
+    assert.deepEqual(view.plugin.shiftData.shifts.map(s => s.isSample), [undefined, true]);
+});
+
+// ─── Weekly shifts ────────────────────────────────────────────────────────────
+
+/** The inline form of a weekly shift, with its selects showing the option marked as selected, else the first. */
+function editRule(view: DashboardView, rule: RecurringShift) {
+    view.plugin.shiftData.recurringShifts = [rule];
+    view.editingRecurringId = rule.id;
+    const parent = new Element();
+    view.renderLeftManagementColumn(parent as never);
+    const form = parent.find('is-editing');
+    const [weekday, store] = form.all().filter(el => el.classes.has('dropdown'));
+    for (const select of [weekday, store]) select.value = (select.children.find(o => (o as Element & { selected?: boolean }).selected) ?? select.children[0]).value;
+    const [start, end] = form.all().filter(el => el.type === 'time');
+    // A real time field is empty for a time it cannot show.
+    for (const input of [start, end]) if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.value)) input.value = '';
+    return { weekday, store, start, end, save: () => form.find('mod-cta').click() };
+}
+
+test('editing a weekly shift keeps a store that is not in settings and times past midnight', async () => {
+    const view = await termDashboard([]);
+    const rule: RecurringShift = { id: 'w', dayOfWeek: 1, startTime: '17:00', endTime: '24:00', storeName: 'Closed store' };
+    const form = editRule(view, rule);
+    form.weekday.value = '2';
+    await form.save();
+    assert.deepEqual(rule, { id: 'w', dayOfWeek: 2, startTime: '17:00', endTime: '24:00', storeName: 'Closed store', startDate: undefined, endDate: undefined });
+    const late = { ...rule, startTime: '24:00', endTime: '06:00' };
+    const lateForm = editRule(view, late);
+    lateForm.end.value = '07:00';
+    await lateForm.save();
+    assert.deepEqual([late.startTime, late.endTime], ['24:00', '07:00']);
+    const evening = { ...rule, startTime: '17:00', endTime: '00:00' };
+    const wholeDay = editRule(view, evening);
+    wholeDay.start.value = '00:00';
+    await wholeDay.save();
+    assert.deepEqual([evening.startTime, evening.endTime], ['00:00', '24:00']);
+});
+
+test('a weekly shift is not saved with an emptied time', async () => {
+    const view = await termDashboard([]);
+    const rule: RecurringShift = { id: 'w', dayOfWeek: 1, startTime: '17:00', endTime: '22:00', storeName: 'Store A' };
+    const form = editRule(view, rule);
+    form.start.value = '';
+    form.weekday.value = '3';
+    await form.save();
+    assert.deepEqual([rule.dayOfWeek, rule.startTime, rule.endTime], [1, '17:00', '22:00']);
+    assert.equal(view.editingRecurringId, 'w', 'the form stays open');
+});
+
+/** A dashboard whose Saturday shifts are already in Calendar, with the switch on; `events` is what Calendar holds. */
+async function syncedWeekly(t: TestContext) {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-02T12:00:00+09:00') });
+    const view = await termDashboard([]);
+    const events = new Map<string, string>();
+    t.mock.method(MacCalendarSync.prototype, 'syncShift', async (s: Shift) => { events.set(s.id, `${s.date} ${s.startTime}`); return 'created'; });
+    t.mock.method(MacCalendarSync.prototype, 'deleteShift', async (s: Shift) => events.delete(s.id) ? 'deleted' : 'not-found');
+    view.plugin.shiftData.recurringShifts = [weekly(6, '17:00', '21:00')];
+    await view.plugin.smartSyncCalendar();
+    assert.ok([...events.values()].includes(`${date} 17:00`));
+    view.plugin.calendarSyncOn = () => true;
+    const at = (d: string) => [...events.values()].filter(event => event.startsWith(d));
+    const menu = async (title: string) => {
+        view['handleShiftContextMenu']({} as never, view.getShiftsInRange(moment(date), moment(date))[0]);
+        await Menu.last.items.get(title)!();
+    };
+    return { view, events, at, menu };
+}
+
+test('deleting or changing a weekly shift clears its old Calendar events', async t => {
+    const { view, events, at, menu } = await syncedWeekly(t);
+    const total = events.size;
+    await menu('Delete this occurrence only');
+    assert.deepEqual([at(date), events.size], [[], total - 1]);
+    const form = editRule(view, view.plugin.shiftData.recurringShifts[0]);
+    form.weekday.value = '0';
+    form.start.value = '18:00';
+    await form.save();
+    assert.deepEqual([at('2026-12-19'), at('2026-12-20')], [[], ['2026-12-20 18:00']]);
+    view.plugin.shiftData.recurringShifts[0].dayOfWeek = 6;
+    view.plugin.shiftData.recurringShifts[0].exceptions = [];
+    await menu('Delete entire Recurring Rule');
+    assert.equal(events.size, 0);
+});
+
+test('editing one day of a weekly shift leaves one Calendar event that day', async t => {
+    const { view, at } = await syncedWeekly(t);
+    const form = openForm(t, view, 'is-recurring');
+    const [saved] = view.plugin.shiftData.recurringShifts;
+    form.all().filter(el => el.type === 'time')[0].value = '18:00';
+    form.find('dropdown').value = 'Store A';
+    await form.find('mod-cta').click();
+    const [day] = saved.exceptions!;
+    assert.deepEqual(at(day), [`${day} 18:00`]);
+});
+
+test('with the switch off, changing a weekly shift does not touch Calendar', async t => {
+    const { view, events, menu } = await syncedWeekly(t);
+    const total = events.size;
+    view.plugin.calendarSyncOn = () => false;
+    await menu('Delete entire Recurring Rule');
+    assert.equal(events.size, total);
+    await view.plugin.smartSyncCalendar();
+    assert.equal(events.size, 0, 'the next sync clears them');
 });
 
 test('smart sync remembers a custom title and notices changing it back to the default', async t => {

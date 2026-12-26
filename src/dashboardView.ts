@@ -177,10 +177,12 @@ export class DashboardView extends ItemView {
     }
 
     private populateStoreSelect(selectEl: HTMLSelectElement, selectedStore?: string) {
-        this.getStoreOptions().forEach(store => {
-            const opt = selectEl.createEl('option', { text: store.name });
-            opt.value = store.name;
-            if (selectedStore && store.name === selectedStore) opt.selected = true;
+        const names = this.getStoreOptions().map(store => store.name);
+        // A store no longer in settings (or saved under an alias) stays selected instead of falling back to the first one.
+        (!selectedStore || names.includes(selectedStore) ? names : [selectedStore, ...names]).forEach(name => {
+            const opt = selectEl.createEl('option', { text: name });
+            opt.value = name;
+            if (name === selectedStore) opt.selected = true;
         });
     }
 
@@ -256,6 +258,13 @@ export class DashboardView extends ItemView {
             end,
             label: `${start.format('MM/DD')} - ${end.format('MM/DD')}`
         };
+    }
+
+    /** Whether every ticked day of the weekly pattern has both times; asks for them when not. */
+    private patternTimesFilled(patterns: ShiftTemplatePattern[]): boolean {
+        if (patterns.every(pattern => pattern.startTime && pattern.endTime)) return true;
+        new Notice(tr('Fill in the start and end time.', '填上开始和结束时间。'));
+        return false;
     }
 
     private getActiveTemplatePatterns(storeName: string): ShiftTemplatePattern[] {
@@ -1096,8 +1105,11 @@ export class DashboardView extends ItemView {
                 const storeSel = row1.createEl('select', { cls: 'dropdown' });
                 this.populateStoreSelect(storeSel, rs.storeName);
                 const row2 = editor.createDiv({ cls: 'jws-form-row' });
-                const startIn = row2.createEl('input', { attr: { type: 'time', value: rs.startTime } });
-                const endIn = row2.createEl('input', { attr: { type: 'time', value: rs.endTime } });
+                // A time field cannot show 24:00; it shows 00:00, and a field left alone keeps the saved time.
+                const shownStart = timeForField(rs.startTime) ?? '';
+                const shownEnd = timeForField(rs.endTime) ?? '';
+                const startIn = row2.createEl('input', { attr: { type: 'time', value: shownStart } });
+                const endIn = row2.createEl('input', { attr: { type: 'time', value: shownEnd } });
                 const row3 = editor.createDiv({ cls: 'jws-form-row' });
                 const startDateIn = row3.createEl('input', { attr: { type: 'date', value: rs.startDate || '' } });
                 const endDateIn = row3.createEl('input', { attr: { type: 'date', value: rs.endDate || '' } });
@@ -1107,15 +1119,23 @@ export class DashboardView extends ItemView {
                 const saveBtn = editActions.createEl('button', { text: tr('Save', '保存'), cls: 'mod-cta' });
                 saveBtn.onClickEvent(async () => {
                     if (!this.plugin.ensureScheduleMutationAllowed()) return;
+                    if (!startIn.value || !endIn.value) {
+                        new Notice(tr('Fill in the start and end time.', '填上开始和结束时间。'));
+                        return;
+                    }
                     rs.dayOfWeek = parseInt(daySel.value);
                     rs.storeName = storeSel.value;
-                    rs.startTime = startIn.value;
-                    rs.endTime = endIn.value;
+                    if (startIn.value !== shownStart || endIn.value !== shownEnd) {
+                        const times = timesFromFields(startIn.value, endIn.value, rs);
+                        if (startIn.value !== shownStart) rs.startTime = times.start;
+                        if (endIn.value !== shownEnd || times.end === '24:00') rs.endTime = times.end;
+                    }
                     rs.startDate = startDateIn.value || undefined;
                     rs.endDate = endDateIn.value || undefined;
                     await this.plugin.saveDataStore();
                     this.editingRecurringId = null;
                     this.render();
+                    await this.syncChangedRule(rs.id);
                 });
                 cancelBtn.onClickEvent(() => { this.editingRecurringId = null; this.render(); });
             } else {
@@ -1132,6 +1152,7 @@ export class DashboardView extends ItemView {
                     this.plugin.shiftData.recurringShifts = this.plugin.shiftData.recurringShifts.filter(r => r.id !== rs.id);
                     await this.plugin.saveDataStore();
                     this.render();
+                    await this.syncChangedRule(rs.id);
                 });
             }
         });
@@ -1213,6 +1234,7 @@ export class DashboardView extends ItemView {
                 new Notice(tr('Please select at least one day.', '请至少选一天。'));
                 return;
             }
+            if (!this.patternTimesFilled(patterns)) return;
 
             this.plugin.shiftData.shiftTemplates = this.plugin.shiftData.shiftTemplates || [];
             const now = moment().toISOString();
@@ -1235,6 +1257,7 @@ export class DashboardView extends ItemView {
                 new Notice(tr('Please select at least one day.', '请至少选一天。'));
                 return;
             }
+            if (!this.patternTimesFilled(patterns)) return;
 
             const added = await this.createRecurringRulesFromPatterns(patterns, this.batchStartDate, this.batchEndDate);
             if (added < 0) return;
@@ -1311,6 +1334,10 @@ export class DashboardView extends ItemView {
         });
     }
 
+    private async syncChangedRule(ruleId: string) {
+        if (await this.plugin.syncChangedRule(ruleId)) this.render();
+    }
+
     /** Opens one day of a weekly rule for editing. Nothing changes until it is saved, so closing the form leaves the week as it was. */
     private editOccurrence(rs: RecurringShift, date: string) {
         const res = new WageCalculator(this.plugin.settings).calculateShiftWage(date, rs.startTime, rs.endTime, false, undefined, rs.storeName);
@@ -1364,6 +1391,7 @@ export class DashboardView extends ItemView {
                             new Notice(tr(`Deleted only ${moment(s.date).format('MM/DD')} occurrence.`, `只删了 ${moment(s.date).format('MM/DD')} 这一次。`));
                         }
                         this.render();
+                        await this.syncChangedRule(rsId);
                     });
             });
             menu.addItem((item) => {
@@ -1376,6 +1404,7 @@ export class DashboardView extends ItemView {
                         this.plugin.shiftData.recurringShifts = this.plugin.shiftData.recurringShifts.filter(r => r.id !== rsId);
                         await this.plugin.saveDataStore();
                         this.render();
+                        await this.syncChangedRule(rsId);
                     });
             });
         } else {
@@ -1922,10 +1951,14 @@ class EditShiftModal extends Modal {
         };
         updatePreview();
         [dateInput, startInput, endInput].forEach(el => el.oninput = updatePreview);
-        storeSelect.onchange = updatePreview;
+        storeSelect.onchange = () => { updatePreview(); updateSyncNote(); };
+        // A sample moved to one of the user's own stores is a real shift from then on.
+        const staysSample = () => !!this.shift.isSample && !knowsStore(this.plugin.settings, storeSelect.value);
 
         const foot = contentEl.createDiv({ cls: 'ap-modal-foot' });
-        if (!this.shift.isSample && this.plugin.calendarSyncOn()) foot.createDiv({ cls: 'ap-foot-note', text: tr('Saving also updates the calendar event.', '保存时会同时更新日历事件。') });
+        const syncNote = this.plugin.calendarSyncOn() ? foot.createDiv({ cls: 'ap-foot-note' }) : null;
+        const updateSyncNote = () => syncNote?.setText(!staysSample() ? tr('Saving also updates the calendar event.', '保存时会同时更新日历事件。') : '');
+        updateSyncNote();
         const cancelBtn = foot.createEl('button', { text: tr('Cancel', '取消') });
         cancelBtn.onClickEvent(() => this.close());
         const saveBtn = foot.createEl('button', { text: tr('Save', '保存'), cls: 'mod-cta' });
@@ -1949,6 +1982,7 @@ class EditShiftModal extends Modal {
                     return;
                 }
             }
+            const replacedRule = this.replaces;
             if (this.replaces) {
                 const skipped = this.replaces.exceptions ??= [];
                 if (!skipped.includes(this.shift.date)) skipped.push(this.shift.date);
@@ -1959,6 +1993,7 @@ class EditShiftModal extends Modal {
             this.shift.startTime = times.start;
             this.shift.endTime = times.end;
             this.shift.storeName = storeSelect.value;
+            if (!staysSample()) delete this.shift.isSample;
             if (pause) {
                 this.shift.breakMinutes = pause.minutes;
                 this.shift.breakConfirmed = pause.confirmed;
@@ -1986,6 +2021,8 @@ class EditShiftModal extends Modal {
 
             this.close();
             this.onSave();
+            // The weekly event of that day is replaced by this shift's own.
+            if (replacedRule && await this.plugin.syncChangedRule(replacedRule.id)) this.onSave();
         });
     }
 

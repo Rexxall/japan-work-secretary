@@ -10,6 +10,9 @@ import {
 import { JapanWorkSecretaryData, RecurringShift, Shift, buildRecurringInstanceId } from '../src/data';
 import { MacCalendarSync, normalizeCalendarDeleteAction, normalizeCalendarSyncAction } from '../src/macCalendarSync';
 
+// Tests never reach the Calendar app: each one gives its own service a stand-in for the script.
+Object.assign(MacCalendarSync.prototype, { executeAppleScript: () => Promise.reject(new Error('No Calendar in tests.')) });
+
 function shift(overrides: Partial<Shift> = {}): Shift {
     return {
         id: 'shift-1',
@@ -379,4 +382,19 @@ test('a sample cannot hide a real weekly shift and equivalent weekly rules produ
     const expected = [buildRecurringInstanceId(weekly.id, date)];
     assert.deepEqual(collect([sample], [weekly]), expected);
     assert.deepEqual(collect([], [weekly, { ...weekly, id: 'copy' }]), expected);
+});
+
+test('an event of a later month goes when its weekly rule no longer has that day, and stays otherwise', () => {
+    const calendarName = 'Work';
+    const rule: RecurringShift = { id: 'week', dayOfWeek: 4, startTime: '16:00', endTime: '20:00', storeName: 'Store B' };
+    const state = Object.fromEntries(['2026-07-02', '2027-07-01'].map(date => {
+        const s = shift({ id: buildRecurringInstanceId(rule.id, date), date });
+        return [buildCalendarSyncStateKey(s.id, calendarName), { fingerprint: 'x', syncedAt: 'x', calendarName, source: 'recurring' as const, shift: s }];
+    }));
+    const orphans = (rules: RecurringShift[], all = true) => findCalendarSyncOrphans([], state, calendarName, '2026-12-01', '2027-03-31', all, rules).map(o => o.shift.date);
+    assert.deepEqual(orphans([rule]), []);
+    assert.deepEqual(orphans([]), ['2027-07-01'], 'past events stay');
+    assert.deepEqual(orphans([{ ...rule, exceptions: ['2027-07-01'] }]), ['2027-07-01']);
+    assert.deepEqual(orphans([{ ...rule, dayOfWeek: 5 }]), ['2027-07-01']);
+    assert.deepEqual(orphans([], false), [], 'a range sync keeps to its dates');
 });

@@ -5,7 +5,8 @@ import {
     JapanWorkSecretaryData,
     RecurringShift,
     Shift,
-    buildRecurringInstanceId
+    buildRecurringInstanceId,
+    parseRecurringInstanceId
 } from './data';
 
 export type CalendarSyncMode = 'smart' | 'range' | 'full';
@@ -90,6 +91,14 @@ function isDateInRange(date: string, startDate: string, endDate: string): boolea
     return date >= startDate && date <= endDate;
 }
 
+/** Whether a weekly rule has a shift on this date. */
+export function ruleRunsOn(rule: RecurringShift, date: string): boolean {
+    return rule.dayOfWeek === moment(date, 'YYYY-MM-DD').day()
+        && !(rule.startDate && date < rule.startDate)
+        && !(rule.endDate && date > rule.endDate)
+        && !rule.exceptions?.includes(date);
+}
+
 /**
  * Collect manual shifts plus expanded recurring instances for a date range.
  * Smart/full sync retain the legacy behavior of including every manual shift,
@@ -119,13 +128,8 @@ export function collectCalendarSyncShifts(
     const curr = rangeStart.clone();
     while (curr.isSameOrBefore(rangeEnd, 'day')) {
         const dateStr = curr.format('YYYY-MM-DD');
-        const recurrences = data.recurringShifts.filter(rule => rule.dayOfWeek === curr.day());
-
-        for (const rule of recurrences) {
-            if (rule.startDate && dateStr < rule.startDate) continue;
-            if (rule.endDate && dateStr > rule.endDate) continue;
-            if (rule.exceptions?.includes(dateStr)) continue;
-
+        for (const rule of data.recurringShifts) {
+            if (!ruleRunsOn(rule, dateStr)) continue;
             const key = `${rule.storeName}|${sameMomentKey({ date: dateStr, startTime: rule.startTime, endTime: rule.endTime })}`;
             if (!taken.has(key)) {
                 taken.add(key);
@@ -189,7 +193,9 @@ export function planCalendarSync(
  * Find Calendar events previously managed by the plugin that are no longer in
  * the desired source data. Range sync only reconciles its visible dates;
  * smart/full also reconcile all manual records while keeping recurring cleanup
- * within the bounded recurring horizon.
+ * within the bounded recurring horizon, plus later events (written by a range
+ * sync of a later month) whose weekly rule no longer has that day. Events before
+ * the horizon stay as a record of past work.
  */
 export function findCalendarSyncOrphans(
     desiredShifts: Shift[],
@@ -197,11 +203,16 @@ export function findCalendarSyncOrphans(
     calendarName: string,
     startDate: string,
     endDate: string,
-    includeAllManualShifts: boolean
+    includeAllManualShifts: boolean,
+    recurringShifts?: RecurringShift[]
 ): CalendarSyncOrphan[] {
     const desiredIds = new Set(desiredShifts.map(shift => shift.id));
     const normalizedCalendarName = calendarName.trim();
     const orphans: CalendarSyncOrphan[] = [];
+    const ruleIsGone = (id: string, date: string) => {
+        const ruleId = parseRecurringInstanceId(id)?.ruleId;
+        return !!recurringShifts && !!ruleId && !recurringShifts.some(rule => rule.id === ruleId && ruleRunsOn(rule, date));
+    };
 
     Object.values(syncState).forEach(record => {
         if (!record.shift || !record.source) return;
@@ -211,7 +222,7 @@ export function findCalendarSyncOrphans(
         const inRange = isDateInRange(record.shift.date, startDate, endDate);
         const shouldReconcile = record.source === 'manual'
             ? includeAllManualShifts || inRange
-            : inRange;
+            : inRange || (includeAllManualShifts && record.shift.date > endDate && ruleIsGone(record.shift.id, record.shift.date));
         if (!shouldReconcile) return;
 
         orphans.push({

@@ -25,9 +25,21 @@ export class ItemView {}
 // Imported by the plugin, unused by the dashboard tests.
 export class BasesView {}
 export const apiVersion = undefined;
-export const Keymap = {}, Menu = undefined, Setting = undefined, SecretComponent = undefined;
+export const Keymap = {}, Setting = undefined, SecretComponent = undefined;
 export const parsePropertyId = undefined, requireApiVersion = undefined, setIcon = undefined;
 export const arrayBufferToBase64 = undefined, normalizePath = undefined;
+/** Keeps the last menu shown, so a test can pick an entry by its title. */
+export class Menu {
+    static last: Menu;
+    items = new Map<string, () => unknown>();
+    addItem(build: (item: unknown) => void) {
+        let title = '';
+        const item = { setTitle: (text: string) => { title = text; return item; }, setIcon: () => item, onClick: (run: () => unknown) => { this.items.set(title, run); return item; } };
+        build(item);
+        return this;
+    }
+    showAtMouseEvent() { Menu.last = this; }
+}
 export class Modal {
     constructor(public app?: unknown) {}
     open() {}
