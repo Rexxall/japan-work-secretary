@@ -112,7 +112,10 @@ export class ShiftReviewModal extends Modal {
         this.rows.forEach(row => {
             const item = list.createDiv({ cls: `jws-review-row${row.keep ? '' : ' is-off'}` });
             const check = item.createEl('input', { attr: { type: 'checkbox', 'aria-label': tr('Save this shift', '保存这个班次') } });
+            // Times that cannot be read have no hours or pay to save.
+            const problem = shiftTimeProblem(row);
             check.checked = row.keep;
+            check.disabled = problem === 'unreadable';
             check.onchange = () => { row.keep = check.checked; this.render(); };
 
             const fields = item.createDiv({ cls: 'jws-review-fields' });
@@ -140,7 +143,6 @@ export class ShiftReviewModal extends Modal {
                 const own = isOwnRow(row, this.names);
                 info.createSpan({ cls: own ? 'ap-pill jws-review-name' : 'ap-pill is-warn jws-review-name', text: row.matchedName, attr: { title: `${row.matchedName} · ${own ? tr('name read on the roster', '班表上读到的名字') : tr('not one of your roster names', '不是你设置的名字')}` } });
             }
-            const problem = shiftTimeProblem(row);
             if (problem) info.createSpan({ cls: 'ap-pill is-warn jws-review-problem', text: problem === 'empty' ? tr('Start and end are the same', '开始和结束一样') : tr(`Check the times: ${row.startTime}–${row.endTime}`, `核对时间：${row.startTime}–${row.endTime}`) });
             const earlier = this.rows.slice(0, this.rows.indexOf(row)).filter(other => other.keep).map(asShift);
             const sameDay = [...shiftsAround(this.plugin.shiftData, this.plugin.settings, row.date), ...earlier];
@@ -158,7 +160,9 @@ export class ShiftReviewModal extends Modal {
             }
             if (row.keep) {
                 const shift = asShift(row);
-                const dates = splitByDay(shift).map(piece => piece.date);
+                // A shift of zero hours can have no pieces (24:00–00:00).
+                const pieces = splitByDay(shift).map(piece => piece.date);
+                const dates = pieces.length ? pieces : [row.date];
                 if (dates.some(date => vacationOver.has(date)) || isOverlongVacationNight(shift, tracker)) info.createSpan({ cls: 'ap-pill is-danger', text: tr('Over 8 h that day', '当天超过 8 小时') });
                 const peak = tracker.checkPeakAroundDates(withKept, dates);
                 if (peak.isOverLimit) {
@@ -177,6 +181,8 @@ export class ShiftReviewModal extends Modal {
         const save = foot.createEl('button', { text: tr(kept.length === 1 ? 'Save 1 shift' : `Save ${kept.length} shifts`, `保存 ${kept.length} 个班次`), cls: 'mod-cta' });
         save.disabled = kept.length === 0 || this.saved;
         save.onclick = async () => {
+            // While Calendar sync runs nothing can be saved; the window stays open with what was corrected.
+            if (!this.plugin.ensureScheduleMutationAllowed()) return;
             this.saved = true;
             save.disabled = true;
             this.close();
