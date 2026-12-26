@@ -32,6 +32,8 @@ import { AiError, createAiClient, describeAiError } from './ai/kit';
 import { migrateAiSettings, preferReadableKey } from './ai/migrate';
 import type { AiClient, AiSlot } from './vendor/rex-ai-kit/index';
 import { TaskProgress } from './ai/progress';
+import { DiskRead, readDataFile, setAside } from './dataFile';
+import { SavedData, joinEntered } from './joinData';
 
 export interface JapanWorkSecretaryPluginData {
     settings: JapanWorkSecretarySettings;
@@ -67,13 +69,32 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
     ai: AiClient;
     private readonly holidayCacheTtlMs = 7 * 24 * 60 * 60 * 1000;
     private calendarSyncInProgress: boolean = false;
+    private lastWrite: Promise<void> = Promise.resolve();
+    private nextSave: Promise<void> | null = null;
+    /** data.json was there when last read or written, so finding none is likely a sync tool replacing it. */
+    private onDisk = false;
+    /** data.json could not be read at the start: the shifts and settings in use lack what the file holds. */
+    private unread = false;
+    /** A save is waiting, because data.json could neither be read nor copied. */
+    private held = false;
+    /** The settings in use right after loading, to tell what was entered while data.json could not be read. */
+    private loadedSettings: Partial<JapanWorkSecretarySettings> = {};
 
 	async onload() {
 		const migrated = await this.loadDataStore();
         this.ai = createAiClient(this.app.secretStorage, this.settings.modelCache);
         if (migrated) await this.saveSettings();
+        this.registerInterval(window.setInterval(() => void this.catchUp().catch(error => console.error('Saving failed.', error)), 60_000));
+        if (this.unread) {
+            this.app.workspace.onLayoutReady(() => new Notice(tr(
+                'Japan Work Secretary: data.json could not be read, so your shifts are not shown. The file has not been changed. They come back as soon as it can be read, for example when your sync tool has finished. Until then nothing goes to Calendar.',
+                'Japan Work Secretary：读不出 data.json，所以没有显示你的班次。文件没有被改动；等它能读了（比如同步完成后），内容会自动回来。在那之前不会改动日历。'
+            ), 0));
+        }
         // The saved holidays are already in use; fetching newer ones waits until Obsidian has finished starting.
         this.app.workspace.onLayoutReady(() => {
+            // Fetching saves them, and starting must not write over a file that could not be read.
+            if (this.unread) return;
             this.refreshHolidayCache().catch(error => {
                 console.warn('Failed to refresh Japanese holiday cache.', error);
             });
@@ -147,8 +168,16 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
 
 	/** Returns true when settings from an older version were brought up to date and should be saved. */
 	async loadDataStore(): Promise<boolean> {
-        // Load data, handling cases where it might be empty or missing properties
-		const loadedData = (await this.loadData()) as Partial<JapanWorkSecretaryPluginData> | null;
+        const disk = await readDataFile(() => this.loadData(), false);
+        this.onDisk = disk.state !== 'missing';
+        this.unread = disk.state === 'unreadable';
+        const migrated = this.useData(disk.state === 'ok' ? disk.data : null);
+        this.loadedSettings = JSON.parse(JSON.stringify(this.getSerializableSettings())) as JapanWorkSecretarySettings;
+        return migrated;
+    }
+
+    /** Brings saved data up to date and uses it; parts that are missing get their defaults. */
+    private useData(loadedData: Partial<SavedData> | null): boolean {
         const oldAi = !!loadedData?.settings && !('ai' in loadedData.settings);
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, loadedData?.settings);
         this.settings.syncToCalendar = calendarSyncFromSaved(loadedData?.settings);
@@ -174,7 +203,7 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         this.settings.holidayCache = this.settings.holidayCache || {};
         this.settings.holidayCacheUpdatedAt = this.settings.holidayCacheUpdatedAt || 0;
         HolidayUtility.setHolidayCache(this.settings.holidayCache);
-        this.shiftData = Object.assign({}, DEFAULT_DATA, loadedData?.data);
+        this.shiftData = Object.assign({}, structuredClone(DEFAULT_DATA), loadedData?.data);
         this.shiftData.shifts = this.shiftData.shifts || [];
         this.shiftData.recurringShifts = this.shiftData.recurringShifts || [];
         this.shiftData.shiftTemplates = this.shiftData.shiftTemplates || [];
@@ -220,18 +249,101 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
 
     async saveSettings() {
         if (this.ai) this.settings.modelCache = this.ai.cache.toJSON();
-		await this.saveData({
-            settings: this.getSerializableSettings(),
-            data: this.shiftData
-        });
+        await this.saveDataStore();
 	}
 
+    /** Saves run one after another; changes made while one is waiting go with it. */
     async saveDataStore() {
-		await this.saveData({
-            settings: this.getSerializableSettings(),
-            data: this.shiftData
+        this.nextSave ??= this.inTurn(async () => {
+            this.nextSave = null;
+            const disk = await this.readToReplace();
+            if (!disk) return;
+            if (this.unread && disk.state === 'ok') this.takeIn(disk.data);
+            await this.write();
         });
-	}
+        await this.nextSave;
+    }
+
+    /** For what the plugin fetched by itself: kept in memory while data.json cannot be read, and saved with the next change. */
+    async saveFetched() {
+        if (!this.unread) await this.saveDataStore();
+    }
+
+    /** data.json changed outside this window, for example by a sync tool. */
+    async onExternalSettingsChange() {
+        await this.catchUp();
+    }
+
+    /** Also once a minute: a save that had to wait, or a file that could not be read at the start, gets another try. */
+    async catchUp() {
+        if (this.held) return this.saveDataStore();
+        if (!this.unread) return;
+        await this.inTurn(async () => {
+            if (!this.unread) return;
+            const disk = await readDataFile(() => this.loadData(), true);
+            // Missing, empty or broken: likely still arriving.
+            if (disk.state === 'ok' && this.takeIn(disk.data)) await this.write();
+        });
+    }
+
+    /**
+     * data.json as it is just before it is written over. A file that stays unreadable is copied beside it first, so
+     * nothing in it is lost. Null when even that fails: the file is left alone and the save waits.
+     */
+    private async readToReplace(): Promise<Exclude<DiskRead, { state: 'unreadable' }> | null> {
+        const read = await readDataFile(() => this.loadData(), this.onDisk);
+        if (read.state !== 'unreadable') return read;
+        const dir = this.manifest.dir;
+        const kept = dir ? await setAside(this.app.vault.adapter, dir, moment().format('YYYY-MM-DD')) : read;
+        if (kept.state === 'unreadable') {
+            if (!this.held) new Notice(tr(
+                'Japan Work Secretary: data.json cannot be read right now, so your change is not saved yet. It is kept while Obsidian stays open, and saving is tried again every minute. Until then nothing goes to Calendar.',
+                'Japan Work Secretary：现在读不出 data.json，刚才的改动还没存进去。只要 Obsidian 开着，改动就还在，每分钟会再试一次。在那之前不会改动日历。'
+            ), 0);
+            this.held = true;
+            return null;
+        }
+        if (kept.state !== 'aside') return kept;
+        if (kept.backup) new Notice(tr(
+            `Japan Work Secretary: data.json was damaged. A copy is in ${kept.backup}, and what is shown here was saved.`,
+            `Japan Work Secretary：data.json 已损坏。原文件另存为 ${kept.backup}，并保存了现在显示的数据。`
+        ), 0);
+        return { state: 'missing' };
+    }
+
+    private inTurn(work: () => Promise<void>): Promise<void> {
+        const run = this.lastWrite.then(work);
+        this.lastWrite = run.catch(() => undefined);
+        return run;
+    }
+
+    /** The file can be read again: use it, with what was entered meanwhile. True when there was something to add. */
+    private takeIn(file: Partial<SavedData>): boolean {
+        const { joined, added } = joinEntered(file, { settings: this.getSerializableSettings(), data: this.shiftData }, this.loadedSettings);
+        // An open settings tab holds on to the settings object, so it stays the same one.
+        const inUse = this.settings;
+        this.useData(joined);
+        for (const key of Object.keys(inUse)) delete (inUse as unknown as Record<string, unknown>)[key];
+        this.settings = Object.assign(inUse, this.settings);
+        this.ai = createAiClient(this.app.secretStorage, this.settings.modelCache);
+        this.unread = false;
+        this.refreshDashboards();
+        return added;
+    }
+
+    private async write() {
+        await this.saveData({ settings: this.getSerializableSettings(), data: this.shiftData });
+        this.onDisk = true;
+        this.unread = false;
+        this.held = false;
+    }
+
+    /** While data.json cannot be read, what is in use may lack shifts, so nothing in Calendar is added, changed or deleted. */
+    private calendarHeld(): string | null {
+        return this.unread || this.held
+            ? tr('data.json cannot be read right now, so Calendar is left as it is.', '现在读不出 data.json，日历先不改动。')
+            : null;
+    }
 
     private getSerializableSettings(): JapanWorkSecretarySettings {
         return {
@@ -348,6 +460,11 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             await this.saveDataStore();
             new Notice(tr(`Added ${newlyAddedShifts.length} new shifts.`, `新增 ${newlyAddedShifts.length} 个班次。`));
             if (!this.calendarSyncOn()) return;
+            const heldBack = this.calendarHeld();
+            if (heldBack) {
+                new Notice(heldBack);
+                return;
+            }
 
             if (this.calendarSyncInProgress) {
                 new Notice(tr('Calendar sync is busy; new shifts were saved and will go out with the next sync.', '日历正在同步。新班次已保存，下次同步时一起写入。'));
@@ -684,6 +801,8 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         if (this.calendarSyncInProgress) {
             throw new Error('Calendar sync is already running.');
         }
+        const heldBack = this.calendarHeld();
+        if (heldBack) throw new Error(heldBack);
         this.calendarSyncInProgress = true;
         const service = new MacCalendarSync(this.settings.calendarName, this.settings.eventTitlePrefix);
         try {
@@ -709,6 +828,8 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         if (this.calendarSyncInProgress) {
             throw new Error('Calendar sync is already running.');
         }
+        const heldBack = this.calendarHeld();
+        if (heldBack) throw new Error(heldBack);
         this.calendarSyncInProgress = true;
         try {
             const service = new MacCalendarSync(this.settings.calendarName, this.settings.eventTitlePrefix);
@@ -757,6 +878,11 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
     async syncCalendar(options: CalendarSyncOptions): Promise<CalendarSyncSummary> {
         if (this.calendarSyncInProgress) {
             new Notice(tr('Calendar sync is already running.', '日历正在同步。'));
+            return { created: 0, updated: 0, deleted: 0, skipped: 0, failed: 0, total: 0 };
+        }
+        const heldBack = this.calendarHeld();
+        if (heldBack) {
+            new Notice(heldBack);
             return { created: 0, updated: 0, deleted: 0, skipped: 0, failed: 0, total: 0 };
         }
         this.calendarSyncInProgress = true;

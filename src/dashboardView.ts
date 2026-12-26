@@ -161,7 +161,7 @@ export class DashboardView extends ItemView {
                 if (!snapshot) return;
                 this.plugin.shiftData.exchangeRates = this.plugin.shiftData.exchangeRates || {};
                 this.plugin.shiftData.exchangeRates[payDateKey] = snapshot;
-                await this.plugin.saveDataStore();
+                await this.plugin.saveFetched();
                 this.render();
             })
             .catch(error => {
