@@ -102,7 +102,7 @@ test('sample shifts are never synced to the calendar', () => {
 
 // The prompt sent for the text "x" with the default store on 2026-12-10. Roster names only add to it.
 const BASE_PROMPT = "\n    You extract part-time shift schedules from a message, a table or a photo of a roster.\n    Known stores and aliases:\n    - \"Store A\" aliases: \"Store A\", \"A\"\n\n    Output a JSON object {\"shifts\": [ … ]} whose items have these string keys:\n    - \"date\": \"YYYY-MM-DD\". Today is 2026-12-10. If the year is missing, use the year that puts the date closest to today: in December, a January date is next year. If a weekday is written, it must match.\n    - \"startTime\": \"HH:mm\", 24-hour.\n    - \"endTime\": \"HH:mm\", 24-hour.\n    - \"storeName\": one of the known store names above.\n\n    Example:\n    {\"shifts\": [{ \"date\": \"2026-12-10\", \"startTime\": \"17:00\", \"endTime\": \"20:45\", \"storeName\": \"Store A\" }]}\n\n    Output only the JSON, without code fences. If there are no shifts, output {\"shifts\": []}.\n    ";
-const NOW = new Date('2026-12-10T00:00:00+09:00');
+const NOW = new Date('2026-12-10T09:00:00');
 
 async function sentPrompt(names?: string[], answer = '{"shifts":[]}') {
     let body = '';
