@@ -5,7 +5,7 @@ import { DashboardView } from '../src/dashboardView';
 import JapanWorkSecretaryPlugin from '../src/main';
 import { ParsedShiftDraft } from '../src/aiParser';
 import { ShiftReviewModal } from '../src/reviewModal';
-import { JapanWorkSecretarySettingTab } from '../src/settings';
+import { DEFAULT_SETTINGS, JapanWorkSecretarySettingTab } from '../src/settings';
 import { RecurringShift, Shift } from '../src/data';
 import { moment } from '../src/time';
 import { MacCalendarSync } from '../src/macCalendarSync';
@@ -59,7 +59,14 @@ const shift = (date: string, startTime: string, endTime: string): Shift => ({
 
 async function dashboard(shifts: Shift[]) {
     const plugin = new JapanWorkSecretaryPlugin({} as never, {} as never);
-    plugin.loadData = async () => ({ settings: { vacationPeriods: ['2026-12-07~2026-12-13'] }, data: { shifts, recurringShifts: [], calendarSyncState: {} } });
+    // The file keeps what was saved, whatever a test does with it: an older one would be joined with what is in use.
+    let file: object = { settings: { vacationPeriods: ['2026-12-07~2026-12-13'] }, data: { shifts, recurringShifts: [], calendarSyncState: {} } };
+    let onSave: (data: never) => Promise<void> = async () => {};
+    plugin.loadData = async () => structuredClone(file);
+    Object.defineProperty(plugin, 'saveData', {
+        get: () => async (data: object) => { file = structuredClone(data); await onSave(data as never); },
+        set: (save: typeof onSave) => { onSave = save; }
+    });
     await plugin.loadDataStore();
     const view = new DashboardView({} as never, plugin);
     view.currentViewDate = view.selectedDate = moment(date);
@@ -681,5 +688,26 @@ for (const live of [true, false]) {
         assert.deepEqual([event.at, event.notes], ['2026-12-5 18:0', `Bring the key\nJWS_SHIFT_ID:${single.id}\nAsk Tanaka`]);
         assert.deepEqual([kept(), single.replaces], [[], undefined]);
         assert.equal(plugin.hasShiftCalendarRecord(`recurring::${rule.id}::2026-12-05`), false);
+    });
+}
+
+for (const [name, elsewhere] of [['another shift added', 'added'], ['this shift deleted', 'deleted']] as const) {
+    test(`a shift form open while a file arrives with ${name} saves the one shift it shows`, async t => {
+        const known = (startTime: string, endTime: string) => ({ ...shift(date, startTime, endTime), storeName: DEFAULT_SETTINGS.storeConfigs[0].name });
+        const view = await dashboard([known('09:00', '12:00')]);
+        const { plugin } = view;
+        plugin.app = { workspace: { getLeavesOfType: () => [] } } as never;
+        const form = openForm(t, view, 'jws-shift');
+        const file = await plugin.loadData() as { data: { shifts: Shift[] } };
+        const other = known('18:00', '20:00');
+        file.data.shifts = elsewhere === 'added' ? [...file.data.shifts, other] : [other];
+        await plugin.saveData(file);
+        await plugin.onExternalSettingsChange();
+        const [start] = form.all().filter(el => el.type === 'time');
+        start.value = '10:00';
+        form.find('dropdown').value = other.storeName;
+        await form.find('mod-cta').click();
+        const saved = (await plugin.loadData() as typeof file).data.shifts;
+        assert.deepEqual(saved.map(s => [s.id, s.startTime]).sort(), [[date + '09:00', '10:00'], [other.id, '18:00']]);
     });
 }

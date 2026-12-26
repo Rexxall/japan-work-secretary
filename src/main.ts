@@ -33,7 +33,7 @@ import { migrateAiSettings, preferReadableKey } from './ai/migrate';
 import type { AiClient, AiSlot } from './vendor/rex-ai-kit/index';
 import { TaskProgress } from './ai/progress';
 import { DiskRead, readDataFile, setAside } from './dataFile';
-import { SavedData, contentKey, joinEntered } from './joinData';
+import { Base, Changes, SavedData, baseOf, changesIn, mergeData, noteChanges, sumOf } from './mergeData';
 
 export interface JapanWorkSecretaryPluginData {
     settings: JapanWorkSecretarySettings;
@@ -56,9 +56,6 @@ interface CalendarSyncOptions {
     label?: string;
 }
 
-/** How long the rest of a file set aside unread may still arrive after a restart. */
-const AWAIT_DAYS = 7;
-
 const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', heic: 'image/heic' };
 
 export function errorMessage(error: unknown): string {
@@ -78,17 +75,20 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
     private onDisk = false;
     /** data.json could not be read at the start: the shifts and settings in use lack what the file holds. */
     private unread = false;
-    /**
-     * What was saved here since the start, when data.json was not there or was replaced without ever having been read.
-     * The whole file may still arrive from a sync tool; anything not in here is it.
-     */
-    private ownWrites: Set<string> | null = null;
-    /** The day data.json was set aside unread. Saved with the data, so a restart does not forget to wait for the whole file. */
-    private awaitingSince: string | undefined;
+    /** What was changed, here or elsewhere, with its history: see mergeData.ts. Saved with the data. */
+    private changes: Changes = {};
+    /** What data.json held when it was last read or written here: what differs from it now was changed here. */
+    private base: Base = new Map();
+    /** The sum of that file: as long as it is there, nothing came from elsewhere. */
+    private baseSum = '';
+    /** The defaults of a new install. */
+    private untouched: Base = new Map();
+    /** No data.json was read yet. */
+    private fresh = true;
+    /** An unreadable data.json was replaced since the start; the whole one may still arrive. */
+    private waiting = false;
     /** A save is waiting, because data.json could neither be read nor copied. */
     private held = false;
-    /** The settings in use right after loading, to tell what was entered while data.json could not be read. */
-    private loadedSettings: Partial<JapanWorkSecretarySettings> = {};
 
 	async onload() {
 		const migrated = await this.loadDataStore();
@@ -181,21 +181,28 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         const disk = await readDataFile(() => this.loadData(), false);
         this.onDisk = disk.state !== 'missing';
         this.unread = disk.state === 'unreadable';
-        const saved: Partial<SavedData> | null = disk.state === 'ok' ? disk.data : null;
-        const since = saved?.awaitingSince;
-        this.awaitingSince = since && moment().diff(moment(since, 'YYYY-MM-DD'), 'days') < AWAIT_DAYS ? since : undefined;
-        this.ownWrites = this.awaitingSince ? new Set([contentKey(saved)]) : disk.state === 'missing' ? new Set() : null;
-        // While waiting, what is saved was all entered after the defaults.
-        let migrated = this.useData(this.awaitingSince ? null : saved);
-        this.loadedSettings = JSON.parse(JSON.stringify(this.getSerializableSettings())) as JapanWorkSecretarySettings;
-        if (this.awaitingSince) migrated = this.useData(saved);
+        this.useData(null);
+        this.untouched = this.base = baseOf(this.content());
+        this.changes = {};
+        this.baseSum = '';
+        this.fresh = disk.state !== 'ok';
+        if (disk.state !== 'ok') return false;
+        // A copy: the file as it was read is still needed to compare with.
+        const migrated = this.useData(structuredClone(disk.data));
+        this.changes = changesIn(disk.data, this.content(), Date.now());
+        this.base = baseOf(this.content());
+        this.baseSum = sumOf(disk.data);
         return migrated;
     }
 
-    /** Brings saved data up to date and uses it; parts that are missing get their defaults. */
+    private content() {
+        return { settings: this.getSerializableSettings(), data: this.shiftData };
+    }
+
+    /** Brings saved data up to date, in place, and uses it; parts that are missing get their defaults. */
     private useData(loadedData: Partial<SavedData> | null): boolean {
         const oldAi = !!loadedData?.settings && !('ai' in loadedData.settings);
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, loadedData?.settings);
+		this.settings = Object.assign({}, structuredClone(DEFAULT_SETTINGS), loadedData?.settings);
         this.settings.syncToCalendar = calendarSyncFromSaved(loadedData?.settings);
         // Service, address, model and key name before 1.9.0 become one slot; an old key name is kept while it holds a key.
         // The default slot is left out first, or it would stand in front of the old fields.
@@ -220,6 +227,9 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         this.settings.holidayCacheUpdatedAt = this.settings.holidayCacheUpdatedAt || 0;
         HolidayUtility.setHolidayCache(this.settings.holidayCache);
         this.shiftData = Object.assign({}, structuredClone(DEFAULT_DATA), loadedData?.data);
+        // These two are kept in `changes` and written with the data.
+        delete (this.shiftData as SavedData['data']).changes;
+        delete (this.shiftData as SavedData['data']).sum;
         this.shiftData.shifts = this.shiftData.shifts || [];
         this.shiftData.recurringShifts = this.shiftData.recurringShifts || [];
         this.shiftData.shiftTemplates = this.shiftData.shiftTemplates || [];
@@ -274,11 +284,9 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
             this.nextSave = null;
             const disk = await this.readToReplace();
             if (!disk) return;
-            if (disk.state === 'ok' && (this.unread || this.isArrival(disk.data))) this.takeIn(disk.data);
-            else if (this.unread) {
-                this.ownWrites = new Set();
-                this.awaitingSince = moment().format('YYYY-MM-DD');
-            }
+            // Set aside: the whole file may still arrive.
+            if (this.unread && disk.state !== 'ok') this.waiting = true;
+            if (disk.state === 'ok') this.takeIn(disk.data);
             await this.write();
         });
         await this.nextSave;
@@ -298,24 +306,18 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
     /** Once a minute: a save that had to wait, or a file that could not be read at the start, gets another try. */
     async catchUp() {
         if (this.held) await this.saveDataStore();
-        // A new install has nothing to wait for: there a file that arrives is noticed when it changes or at the next save.
-        else if (this.unread || this.awaitingSince) await this.takeArrival();
+        // Otherwise a file from elsewhere is noticed when it changes or at the next save.
+        else if (this.unread || this.waiting) await this.takeArrival();
     }
 
     private async takeArrival() {
         // A running Calendar sync saves when it ends, which looks at the file too.
-        if ((!this.unread && !this.ownWrites) || this.calendarSyncInProgress) return;
+        if (this.calendarSyncInProgress) return;
         await this.inTurn(async () => {
-            if (!this.unread && !this.ownWrites) return;
-            const disk = await readDataFile(() => this.loadData(), true);
+            const disk = await readDataFile(() => this.loadData(), this.onDisk);
             // Missing, empty or broken: likely still arriving.
-            if (disk.state === 'ok' && (this.unread || this.isArrival(disk.data)) && this.takeIn(disk.data)) await this.write();
+            if (disk.state === 'ok' && this.takeIn(disk.data)) await this.write();
         });
-    }
-
-    /** Whether this is the file that could not be read at the start, not something saved here since. */
-    private isArrival(file: Partial<SavedData>): boolean {
-        return !!this.ownWrites && (!!file.data || !!file.settings) && !this.ownWrites.has(contentKey(file));
     }
 
     /**
@@ -349,26 +351,38 @@ export default class JapanWorkSecretaryPlugin extends Plugin {
         return run;
     }
 
-    /** The file can be read again: use it, with what was entered meanwhile. True when there was something to add. */
+    /** Joins a data.json from elsewhere with what is in use. True when the file lacks something and should be written. */
     private takeIn(file: Partial<SavedData>): boolean {
-        const { joined, added } = joinEntered(file, { settings: this.getSerializableSettings(), data: this.shiftData }, this.loadedSettings);
+        const sum = sumOf(file);
+        if (sum === this.baseSum || (!file.data && !file.settings)) return false;
+        const now = Date.now();
+        const mine = this.content();
+        noteChanges(mine, this.base, this.changes, now, file.data?.changes);
         // An open settings tab holds on to the settings object, so it stays the same one.
         const inUse = this.settings;
-        this.useData(joined);
+        this.useData(structuredClone(file));
+        const merged = mergeData({ ...mine, changes: this.changes }, file, this.content(), this.untouched, this.fresh, now);
+        this.useData(merged);
         for (const key of Object.keys(inUse)) delete (inUse as unknown as Record<string, unknown>)[key];
         this.settings = Object.assign(inUse, this.settings);
-        this.ai = createAiClient(this.app.secretStorage, this.settings.modelCache);
-        this.unread = false;
-        this.ownWrites = null;
-        this.awaitingSince = undefined;
+        if (this.fresh) this.ai = createAiClient(this.app.secretStorage, this.settings.modelCache);
+        this.changes = merged.changes;
+        this.base = baseOf(this.content());
+        this.baseSum = sum;
+        this.fresh = this.unread = this.waiting = false;
+        this.onDisk = true;
         this.refreshDashboards();
-        return added;
+        return merged.write;
     }
 
     private async write() {
-        const saved: SavedData = { settings: this.getSerializableSettings(), data: this.shiftData, ...(this.awaitingSince && { awaitingSince: this.awaitingSince }) };
+        const content = this.content();
+        noteChanges(content, this.base, this.changes, Date.now());
+        const saved: SavedData = { settings: content.settings, data: { ...content.data, ...(Object.keys(this.changes).length > 0 && { changes: this.changes }) } };
+        saved.data.sum = sumOf(saved);
         // Noted before writing: the change is announced while it is being written.
-        this.ownWrites?.add(contentKey(saved));
+        this.base = baseOf(content);
+        this.baseSum = saved.data.sum;
         await this.saveData(saved);
         this.onDisk = true;
         this.unread = false;

@@ -269,7 +269,8 @@ test('what was saved here is not taken for the missing file, also when a sync to
     await plugin.onExternalSettingsChange();
     files.set(PATH, '{}');
     await plugin.onExternalSettingsChange();
-    assert.deepEqual([plugin.shiftData.shifts.map(s => s.id), state.writes], [['second'], 0]);
+    // Written once: the earlier save lacks the later changes, and other devices only see the file.
+    assert.deepEqual([plugin.shiftData.shifts.map(s => s.id), state.writes], [['second'], 1]);
     await plugin.saveDataStore();
     assert.deepEqual(ids(), ['second']);
     // The real one is still recognised.
@@ -335,20 +336,16 @@ test('a new install: one read and one write per change, no check every minute, n
     assert.deepEqual(Object.keys(JSON.parse(files.get(PATH)!) as object), ['settings', 'data']);
 });
 
-test('after a restart the whole file is still waited for, and the marker goes when it has arrived', async () => {
+test('after a restart the whole file is still joined when it arrives', async () => {
     const { plugin: first, files, add } = await halfStarted();
     first.settings.vacationPeriods = ['2026-12-20~2026-12-31'];
     await add(shift('more', '17:00', '17:30'));
-    const marker = () => (JSON.parse(files.get(PATH)!) as { awaitingSince?: string }).awaitingSince;
-    assert.equal(marker(), today);
     const { plugin, state, ids, saved } = await start(files);
     assert.deepEqual(plugin.shiftData.shifts.map(s => s.id), ['new', 'more']);
-    await plugin.catchUp();
-    assert.equal(marker(), today);
     files.set(PATH, fileOf(shift('a')));
     state.writes = 0;
-    await plugin.catchUp();
-    assert.deepEqual([ids(), marker(), state.writes], [['a', 'more', 'new'], undefined, 1]);
+    await plugin.onExternalSettingsChange();
+    assert.deepEqual([ids(), state.writes], [['a', 'more', 'new'], 1]);
     assert.deepEqual([saved().settings.vacationPeriods, saved().settings.storeConfigs.map(s => s.name)], [['2026-08-01~2026-08-31', '2026-12-20~2026-12-31'], ['Cafe']]);
 });
 

@@ -1991,6 +1991,8 @@ class EditShiftModal extends Modal {
                 this.plugin.shiftData.shifts.push(this.shift);
                 this.replaces = undefined;
             }
+            // Deleted on another device while it was open here: saving it is the later choice.
+            else if (!this.plugin.shiftData.shifts.includes(this.shift)) this.plugin.shiftData.shifts.push(this.shift);
             this.shift.date = dateInput.value;
             this.shift.startTime = times.start;
             this.shift.endTime = times.end;
