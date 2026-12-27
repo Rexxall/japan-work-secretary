@@ -40,6 +40,7 @@ class Element {
     toggleClass() {}
     setAttr() {}
     setAttribute() {}
+    setCssProps() {}
     setText(text: string) { this.text = text; }
     appendText(text: string) { this.text += text; }
     empty() { this.children = []; this.text = ''; }
@@ -340,6 +341,20 @@ test('a shift that overlaps a night shift or a weekly shift is not saved', async
     const free = await termDashboard([day('2026-12-11', '22:00', '06:00')]);
     await quickAdd(t, free, '06:00', '10:00').save.click();
     assert.equal(free.plugin.shiftData.shifts.length, 2, 'starting as the night shift ends is fine');
+});
+
+test('the 7-day card leads with the hours left, and is marked from 85 % of 28 hours on', async () => {
+    const card = async (hours: number[]) => {
+        const view = await termDashboard(hours.map((h, i) => day(`2026-11-${10 + i}`, '08:00', `${String(8 + h).padStart(2, '0')}:00`)));
+        view['selectedDate'] = moment('2026-11-12');
+        const parent = new Element();
+        view['renderPeakCard'](parent as never);
+        const text = (cls: string) => parent.find(cls).text;
+        return [parent.find('jws-peak-word').text, text('ap-stat-value'), text('jws-peak-used'), ['is-warn', 'is-danger'].filter(c => parent.find('jws-peak-card').classes.has(c)).join()];
+    };
+    assert.deepEqual(await card([5, 5]), ['Left', '18', '10 / 28 h', '']);
+    assert.deepEqual(await card([5, 5, 5, 5, 4]), ['Left', '4', '24 / 28 h', 'is-warn']);
+    assert.deepEqual(await card([6, 6, 6, 6, 6]), ['Over by', '2', '30 / 28 h', 'is-danger']);
 });
 
 // ─── Pay over a period ────────────────────────────────────────────────────────

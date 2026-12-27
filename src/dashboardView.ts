@@ -742,18 +742,17 @@ export class DashboardView extends ItemView {
 
         const card = parent.createDiv({ cls: `ap-card jws-peak-card ${result.isOverLimit ? 'is-danger' : ratio >= 0.85 ? 'is-warn' : ''}`.trim() });
         card.createDiv({ cls: 'ap-label', text: tr(`Peak 7 days · around ${this.selectedDate.format('M/D')}`, `最忙的 7 天 · ${this.selectedDate.format('M/D')} 前后`) });
-        const value = card.createDiv();
-        value.createSpan({ cls: 'ap-stat-value', text: String(result.totalHoursLast7Days) });
-        value.createSpan({ cls: 'ap-stat-unit', text: '/ 28 h' });
+        // What is left is the answer; the hours already in these 7 days are the detail beside it.
+        const left = result.isOverLimit ? Math.round((result.totalHoursLast7Days - 28) * 100) / 100 : result.remainingHours;
+        const value = card.createDiv({ cls: 'jws-peak-figure' });
+        const answer = value.createDiv({ cls: 'jws-peak-left' });
+        answer.createSpan({ cls: 'jws-peak-word', text: result.isOverLimit ? tr('Over by', '超出', '超過') : tr('Left', '还剩', '残り') });
+        answer.createSpan({ cls: 'ap-stat-value', text: String(left) });
+        answer.createSpan({ cls: 'ap-stat-unit', text: 'h' });
+        value.createSpan({ cls: 'jws-peak-used ap-num', text: `${result.totalHoursLast7Days} / 28 h` });
         const meter = card.createDiv({ cls: `ap-meter ${tone}` });
         meter.createDiv({ cls: 'ap-meter-fill' }).setCssProps({ '--ap-value': `${Math.min(ratio, 1) * 100}%` });
-        const split = card.createDiv({ cls: 'ap-split' });
-        split.createSpan({ text: `${moment(result.peakWindowStart).format('M/D ddd')} – ${moment(result.peakWindowEnd).format('M/D ddd')}` });
-        split.createSpan({
-            text: result.isOverLimit
-                ? tr(`over by ${Math.round((result.totalHoursLast7Days - 28) * 100) / 100} h`, `超出 ${Math.round((result.totalHoursLast7Days - 28) * 100) / 100} 小时`)
-                : tr(`${result.remainingHours} h left`, `还剩 ${result.remainingHours} 小时`)
-        });
+        card.createDiv({ cls: 'ap-cap ap-num', text: `${moment(result.peakWindowStart).format('M/D ddd')} – ${moment(result.peakWindowEnd).format('M/D ddd')}` });
 
         const bars = card.createDiv({ cls: 'jws-day-bars', attr: { 'aria-hidden': 'true' } });
         const maxDay = 8;
@@ -764,7 +763,7 @@ export class DashboardView extends ItemView {
                 .filter(s => s.date === key && !s.isPaidLeave)
                 .reduce((sum, s) => sum + (s.calculatedHours || 0), 0);
             const col = bars.createDiv({ cls: 'jws-day-bar' });
-            const bar = col.createDiv({ cls: 'jws-day-bar-fill' });
+            const bar = col.createDiv({ cls: `jws-day-bar-fill${hours > 0 ? '' : ' is-empty'}` });
             bar.setCssProps({ '--jws-bar': `${Math.min(hours / maxDay, 1) * 100}%` });
             bar.setAttribute('title', `${day.format('M/D')}: ${hours} h`);
             col.createDiv({ cls: 'jws-day-bar-label', text: day.format('D') });

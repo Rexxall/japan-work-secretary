@@ -6,6 +6,9 @@
 
 .japan-work-dashboard {
 	--jws-store: var(--ap-label-3);
+	/* The kit's two smallest text styles are 11 and 10 px; nothing on the dashboard goes under 12. */
+	--ap-subhead: 400 12px/16px var(--ap-font);
+	--ap-caption: 500 12px/16px var(--ap-font);
 	min-height: 100%;
 	padding: 22px 26px 30px;
 }
@@ -50,7 +53,8 @@
 .japan-work-dashboard .jws-summary { display: flex; flex-direction: column; }
 .japan-work-dashboard .jws-summary-stats { flex: 1; align-items: start; margin: 0 calc(-1 * var(--ap-s4)); }
 .japan-work-dashboard .jws-summary { min-width: 0; container-type: inline-size; }
-.japan-work-dashboard .jws-summary-stats .ap-stat { min-width: 0; }
+.japan-work-dashboard .jws-summary-stats .ap-stat { min-width: 0; padding-inline-end: var(--ap-s1); }
+.japan-work-dashboard .jws-summary-stats .ap-stat-label { white-space: nowrap; }
 /* Big enough to read at a glance, small enough that six-figure pay stays inside the card. */
 .japan-work-dashboard .jws-summary-stats .ap-stat-value { font-size: clamp(18px, 9cqi, 26px); line-height: 1.25; white-space: nowrap; }
 
@@ -91,15 +95,35 @@
 
 .japan-work-dashboard .jws-day-bar-fill.is-empty { background: var(--ap-sep); }
 
+/* The busiest 7 days: what is left is the figure, everything under it stays quiet until the limit is near. */
+.japan-work-dashboard .jws-peak-figure { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--ap-s2); }
+.japan-work-dashboard .jws-peak-left { white-space: nowrap; }
+.japan-work-dashboard .jws-peak-word { margin-inline-end: 6px; font: var(--ap-callout); color: var(--ap-label-2); }
+.japan-work-dashboard .jws-peak-used { font: var(--ap-callout); color: var(--ap-label-2); }
+.japan-work-dashboard .jws-peak-card .ap-meter.is-good .ap-meter-fill { background: color-mix(in srgb, var(--ap-good) 60%, var(--ap-page)); }
+.japan-work-dashboard .jws-peak-card .jws-day-bars { height: 52px; }
+.japan-work-dashboard .jws-peak-card .jws-day-bar-fill:not(.is-empty) { background: color-mix(in srgb, var(--ap-label) 26%, transparent); }
+
+/* From 85 % of the 28 hours on, this card outranks the month's figures: tinted, with a larger number in the warning colour. */
+.japan-work-dashboard .jws-peak-card.is-warn { --jws-tone: var(--ap-warn); }
+.japan-work-dashboard .jws-peak-card.is-danger { --jws-tone: var(--ap-bad); }
+.japan-work-dashboard .jws-peak-card:is(.is-warn, .is-danger) { background: color-mix(in srgb, var(--jws-tone) 12%, var(--ap-page)); }
+.japan-work-dashboard .jws-peak-card:is(.is-warn, .is-danger) :is(.ap-stat-value, .jws-peak-word, .jws-peak-left .ap-stat-unit) { color: color-mix(in srgb, var(--jws-tone) 42%, var(--ap-label)); }
+.japan-work-dashboard .jws-peak-card:is(.is-warn, .is-danger) .ap-stat-value { font-size: 40px; line-height: 1.1; }
+.japan-work-dashboard .jws-peak-card:is(.is-warn, .is-danger) .jws-peak-word { font-weight: 600; }
+.japan-work-dashboard .jws-peak-card:is(.is-warn, .is-danger) .ap-meter { height: 8px; }
+.japan-work-dashboard .jws-peak-card:is(.is-warn, .is-danger) :is(.jws-peak-used, .ap-cap, .jws-day-bar-label) { color: var(--ap-label); }
+
 .japan-work-dashboard .jws-day-bar-label {
 	font-size: var(--font-ui-smaller);
-	color: var(--ap-label-3);
+	color: var(--ap-label-2);
 	font-variant-numeric: tabular-nums;
 }
 
 /* Income card */
-.japan-work-dashboard .jws-income-delta .is-up { color: var(--ap-good); font-weight: 600; }
-.japan-work-dashboard .jws-income-delta .is-down { color: var(--ap-bad); font-weight: 600; }
+.japan-work-dashboard .jws-income-delta > :last-child { flex: none; }
+.japan-work-dashboard .jws-income-delta .is-up { color: color-mix(in srgb, var(--ap-good) 45%, var(--ap-label)); font-weight: 600; }
+.japan-work-dashboard .jws-income-delta .is-down { color: color-mix(in srgb, var(--ap-bad) 65%, var(--ap-label)); font-weight: 600; }
 
 .japan-work-dashboard .jws-trend {
 	display: flex;
@@ -126,30 +150,35 @@
 	background: var(--ap-sep);
 }
 
-.japan-work-dashboard .jws-trend-col.is-current .jws-trend-bar { background: var(--ap-accent); }
+.japan-work-dashboard .jws-trend-col.is-current .jws-trend-bar { background: color-mix(in srgb, var(--ap-accent) 50%, var(--ap-page)); }
+.japan-work-dashboard .jws-trend-col.is-current .jws-trend-label { font-weight: 600; color: var(--ap-label); }
 
-.japan-work-dashboard .jws-trend-label { font-size: 10px; color: var(--ap-label-3); }
+.japan-work-dashboard .jws-trend-label { font-size: 12px; line-height: 1.25; white-space: nowrap; color: var(--ap-label-2); }
 
 .japan-work-dashboard .jws-store-share {
 	display: flex;
-	height: 6px;
+	gap: 2px;
+	height: 5px;
 	overflow: hidden;
 	border-radius: 99px;
-	background: var(--ap-sep);
 }
 
-.japan-work-dashboard .jws-store-seg { background: var(--jws-store); flex-basis: var(--jws-share, 0); }
+/* Bar and dots are a footnote to the hours and pay above: the store colour is held back toward the page.
+   Gaps mark where one job ends, and the rows below follow the same order, so the bar also reads without colour. */
+.japan-work-dashboard .jws-store-seg { min-width: 3px; background: color-mix(in srgb, var(--jws-store) 50%, var(--ap-page)); flex: 0 1 var(--jws-share, 0); }
+.japan-work-dashboard .jws-store-legend .jws-store-swatch { background: color-mix(in srgb, var(--jws-store) 65%, var(--ap-page)); }
 
 .japan-work-dashboard .jws-store-legend { margin-top: 6px; font-size: var(--font-ui-smaller); }
 
 .japan-work-dashboard .jws-store-row {
 	display: flex;
-	align-items: center;
+	align-items: baseline;
 	gap: 6px;
 	padding: 1px 0;
 }
 
 .japan-work-dashboard .jws-store-swatch {
+	flex: none;
 	width: 8px;
 	height: 8px;
 	border-radius: 50%;
@@ -172,7 +201,7 @@
 	padding: 8px 10px 6px;
 	font: var(--ap-caption);
 	letter-spacing: 0.04em;
-	color: var(--ap-label-2);
+	color: color-mix(in srgb, var(--ap-label-2) 85%, var(--ap-label));
 	background: var(--ap-group);
 }
 
@@ -185,9 +214,10 @@
 }
 
 .japan-work-dashboard .jws-day:hover { background: var(--background-modifier-hover); }
-.japan-work-dashboard .jws-day.is-other-month .jws-day-number { opacity: 0.4; }
-.japan-work-dashboard .jws-day.is-weekend .jws-day-number { color: var(--ap-label-2); }
-.japan-work-dashboard .jws-day.is-holiday .jws-day-number { color: var(--ap-bad); }
+.japan-work-dashboard .jws-day.is-other-month { background: var(--ap-group); }
+.japan-work-dashboard .jws-day.is-other-month .jws-day-number { color: color-mix(in srgb, var(--ap-label-2) 90%, var(--ap-label)); }
+.japan-work-dashboard .jws-day.is-weekend .jws-day-number { color: color-mix(in srgb, var(--ap-label-2) 75%, var(--ap-label)); }
+.japan-work-dashboard .jws-day.is-holiday .jws-day-number { color: color-mix(in srgb, var(--ap-bad) 65%, var(--ap-label)); }
 .japan-work-dashboard .jws-day.is-selected .jws-day-number { border-radius: var(--ap-r-pill); background: var(--ap-fill-strong); }
 
 .japan-work-dashboard .jws-day-number {
@@ -199,7 +229,7 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.japan-work-dashboard .jws-day.is-today .jws-day-number { color: var(--ap-accent); font-weight: 700; }
+.japan-work-dashboard .jws-day.is-today .jws-day-number { color: color-mix(in srgb, var(--ap-accent) 70%, var(--ap-label)); font-weight: 700; }
 
 /* The busiest 7 days, drawn on the calendar */
 .japan-work-dashboard .jws-day.in-peak { background: color-mix(in srgb, var(--ap-warn) 5%, transparent); }
@@ -228,14 +258,14 @@
 	overflow: hidden;
 	border-radius: var(--ap-r-pill);
 	background: color-mix(in srgb, var(--jws-store) 14%, transparent);
-	font: 500 11px/16px var(--ap-font);
+	font: 500 12px/16px var(--ap-font);
 	white-space: nowrap;
 	cursor: pointer;
 }
 
 .japan-work-dashboard .jws-shift.is-recurring { outline: 1px dashed color-mix(in srgb, var(--jws-store) 55%, transparent); outline-offset: -1px; }
 .japan-work-dashboard .jws-shift.is-paid-leave { font-style: italic; color: var(--ap-label-2); }
-.japan-work-dashboard .jws-shift-store { font-weight: 600; color: var(--jws-store); }
+.japan-work-dashboard .jws-shift-store { font-weight: 600; color: color-mix(in srgb, var(--jws-store) 25%, var(--text-normal)); }
 .japan-work-dashboard .jws-shift-time { overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; color: var(--ap-label); }
 
 .japan-work-dashboard .jws-dow-min,
@@ -252,7 +282,7 @@
 	.japan-work-dashboard .jws-shift-time,
 	.japan-work-dashboard .jws-shift-synced { display: none; }
 	/* The hour is the only text left, so it leans toward the text colour: pale store colours (cyan, orange) stay readable in light themes. */
-	.japan-work-dashboard .jws-shift-start { display: inline; font-weight: 600; color: color-mix(in srgb, var(--jws-store) 60%, var(--text-normal)); font-variant-numeric: tabular-nums; }
+	.japan-work-dashboard .jws-shift-start { display: inline; font-weight: 600; color: color-mix(in srgb, var(--jws-store) 25%, var(--text-normal)); font-variant-numeric: tabular-nums; }
 }
 
 .japan-work-dashboard .jws-shift-synced {
@@ -528,7 +558,7 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	font: 500 11px/14px var(--jws-card-font);
+	font: 500 12px/16px var(--jws-card-font);
 	letter-spacing: 0.3em;
 	text-transform: uppercase;
 	color: var(--text-normal);
@@ -542,8 +572,7 @@
 	background: var(--jws-stamp);
 }
 .japan-work-dashboard .jws-tc-range {
-	font: 500 11px/14px var(--font-monospace);
-	letter-spacing: 0.04em;
+	font: 500 12px/16px var(--font-monospace);
 	color: var(--ap-label-2);
 }
 .japan-work-dashboard .jws-tc-main {
@@ -569,8 +598,8 @@
 	border: 2px solid var(--jws-stamp);
 	border-radius: 4px;
 	color: var(--jws-stamp);
-	font: 700 11px/14px var(--font-monospace);
-	letter-spacing: 0.08em;
+	font: 700 12px/16px var(--font-monospace);
+	letter-spacing: 0.02em;
 	text-transform: uppercase;
 	white-space: nowrap;
 	transform: rotate(-6deg);
@@ -589,7 +618,7 @@
 .japan-work-dashboard .jws-tc-row.is-selected { font-weight: 600; }
 .japan-work-dashboard .jws-tc-date,
 .japan-work-dashboard .jws-tc-time,
-.japan-work-dashboard .jws-tc-hours { font-family: var(--font-monospace); font-size: 11px; white-space: nowrap; }
+.japan-work-dashboard .jws-tc-hours { font-family: var(--font-monospace); font-size: 12px; white-space: nowrap; }
 .japan-work-dashboard .jws-tc-date { color: var(--ap-label-2); }
 .japan-work-dashboard .jws-tc-hours { text-align: right; min-width: 3.2em; }
 .japan-work-dashboard .jws-tc-store { display: flex; align-items: center; gap: 6px; min-width: 0; }
