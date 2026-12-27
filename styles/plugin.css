@@ -35,6 +35,17 @@
 	margin-bottom: 18px;
 }
 
+/* A theme's rule for every button (an outline, a clear background) can outrank the kit's segments and ring the one not chosen.
+   One class more keeps the ring off, and only the chosen segment gets a fill. */
+:is(.japan-work-dashboard, .jws-modal) .ap-seg.ap-seg button { background: none; box-shadow: none; color: color-mix(in srgb, var(--ap-label-2) 80%, var(--ap-label)); font-weight: 500; }
+:is(.japan-work-dashboard, .jws-modal) .ap-seg.ap-seg button:is(.is-active, [aria-pressed="true"]) {
+	background: color-mix(in srgb, white 75%, var(--ap-page));
+	box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--ap-label) 16%, transparent), 0 1px 4px rgb(0 0 0 / 0.16);
+	color: var(--ap-label);
+	font-weight: 600;
+}
+.theme-dark :is(.japan-work-dashboard, .jws-modal) .ap-seg.ap-seg button:is(.is-active, [aria-pressed="true"]) { background: color-mix(in srgb, var(--ap-label) 28%, var(--ap-page)); }
+
 .japan-work-dashboard .jws-small-btn {
 	height: auto;
 	padding: 3px 10px;
