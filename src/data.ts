@@ -180,7 +180,15 @@ export function getStoreShortName(settings: WageSettingsFallback, storeName: str
 }
 
 export function getStoreColorClass(settings: WageSettingsFallback, storeName: string): string {
-    return findStoreConfig(settings, storeName).colorClass || 'store-default';
+    const stores = normalizeStoreConfigs(settings.storeConfigs);
+    const own = findStoreConfig(settings, storeName);
+    const known = (store: StoreConfig) => /^store-[0-4]$/.test(store.colorClass ?? '');
+    if (known(own)) return own.colorClass!;
+    // Settings from early versions name colours that no longer exist: such stores take the ones no other store uses.
+    const taken = new Set(stores.filter(known).map(store => store.colorClass));
+    const free = [0, 1, 2, 3, 4].map(n => `store-${n}`).filter(name => !taken.has(name));
+    const place = stores.filter(store => !known(store)).findIndex(store => store.id === own.id);
+    return free.length ? free[place % free.length] : `store-${place % 5}`;
 }
 
 export interface RecurringInstanceIdParts {

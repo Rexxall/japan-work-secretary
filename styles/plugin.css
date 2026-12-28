@@ -67,7 +67,7 @@
 .japan-work-dashboard .jws-summary-stats .ap-stat { min-width: 0; padding-inline-end: var(--ap-s1); }
 .japan-work-dashboard .jws-summary-stats .ap-stat-label { white-space: nowrap; }
 /* Big enough to read at a glance, small enough that six-figure pay stays inside the card. */
-.japan-work-dashboard .jws-summary-stats .ap-stat-value { font-size: clamp(18px, 11cqi, 30px); line-height: 1.25; white-space: nowrap; }
+.japan-work-dashboard .jws-summary-stats .ap-stat-value { font-size: clamp(18px, 11cqi, 36px); line-height: 1.25; white-space: nowrap; }
 /* Hours get less room than pay, so the larger figures still fit six digits. */
 .japan-work-dashboard .jws-summary-stats { grid-template-columns: 2fr 3fr; }
 /* The key figures at full strength: a theme's body text is often a softened grey. */
@@ -117,9 +117,10 @@
 .japan-work-dashboard .jws-peak-word { margin-inline-end: 6px; font: var(--ap-callout); color: var(--ap-label-2); }
 .japan-work-dashboard .jws-peak-used { font: var(--ap-callout); color: var(--ap-label-2); }
 .japan-work-dashboard .jws-peak-card .ap-meter.is-good .ap-meter-fill { background: var(--ap-good); }
+.japan-work-dashboard .jws-peak-card { container-type: inline-size; }
 .japan-work-dashboard .jws-peak-card .jws-day-bars { height: 48px; }
 .japan-work-dashboard .jws-peak-card:not(.is-warn, .is-danger) .ap-stat-value { font-size: 32px; line-height: 1.15; }
-.japan-work-dashboard .jws-peak-card .jws-day-bar-fill { width: 12px; border-radius: 4px; }
+.japan-work-dashboard .jws-peak-card .jws-day-bar-fill { width: clamp(12px, 48%, 30px); border-radius: 4px; }
 .japan-work-dashboard .jws-peak-card .jws-day-bar-fill:not(.is-empty) { background: var(--jws-tone, var(--ap-accent)); }
 
 /* From 85 % of the 28 hours on, this card outranks the month's figures: tinted, with a larger number in the warning colour. */
@@ -128,6 +129,12 @@
 .japan-work-dashboard .jws-peak-card:is(.is-warn, .is-danger) { background: color-mix(in srgb, var(--jws-tone) 12%, var(--ap-page)); }
 .japan-work-dashboard .jws-peak-card:is(.is-warn, .is-danger) :is(.ap-stat-value, .jws-peak-word, .jws-peak-left .ap-stat-unit) { color: color-mix(in srgb, var(--jws-tone) 42%, var(--ap-label)); }
 .japan-work-dashboard .jws-peak-card:is(.is-warn, .is-danger) .ap-stat-value { font-size: 40px; line-height: 1.1; }
+/* A sidebar pulled wider: figures and bars grow with it instead of leaving the cards empty. */
+@container (min-width: 340px) {
+	.japan-work-dashboard .jws-peak-card:not(.is-warn, .is-danger) .ap-stat-value { font-size: 40px; }
+	.japan-work-dashboard .jws-peak-card:is(.is-warn, .is-danger) .ap-stat-value { font-size: 50px; }
+	.japan-work-dashboard .jws-peak-card .jws-day-bars { height: 72px; }
+}
 .japan-work-dashboard .jws-peak-card:is(.is-warn, .is-danger) .jws-peak-word { font-weight: 600; }
 .japan-work-dashboard .jws-peak-card:is(.is-warn, .is-danger) .ap-meter { height: 8px; }
 .japan-work-dashboard .jws-peak-card:is(.is-warn, .is-danger) :is(.jws-peak-used, .ap-cap, .jws-day-bar-label) { color: var(--ap-label); }
@@ -163,7 +170,7 @@
 }
 
 .japan-work-dashboard .jws-trend-bar {
-	width: 16px;
+	width: clamp(14px, 48%, 32px);
 	height: var(--jws-bar, 4%);
 	border-radius: 4px;
 	background: var(--ap-sep);
@@ -177,7 +184,7 @@
 .japan-work-dashboard .jws-store-share {
 	display: flex;
 	gap: 2px;
-	height: 4px;
+	height: 6px;
 	overflow: hidden;
 	border-radius: 99px;
 }
@@ -540,7 +547,7 @@
 .japan-work-bases .ap-pill.is-warn { color: color-mix(in srgb, var(--ap-warn) 55%, var(--ap-label)); }
 
 /* Serif numbers (on by default): this month's hours and wage, a step up because Didot sets smaller. The face comes from styles/ap-signature.css. */
-.japan-work-dashboard.ap-signed .jws-summary-stats .ap-sig-num { font-size: clamp(22px, 13.5cqi, 34px); line-height: 1.15; }
+.japan-work-dashboard.ap-signed .jws-summary-stats .ap-sig-num { font-size: clamp(22px, 13.5cqi, 42px); line-height: 1.15; }
 
 /* Time card look (Settings → Overview look). The plugin's own object: a punched time card with one red stamp.
    The red is the plugin's colour and only marks the stamp and the title tick; everything else follows the theme. */

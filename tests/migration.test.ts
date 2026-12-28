@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_INCOME_ALERTS, countOutdatedAlerts, migrateIncomeAlerts, replaceOutdatedAlerts } from '../src/incomeAlerts';
-import { calendarSyncFromSaved, getStoreWageBand, normalizeStoreConfigs, shiftFormProblem, shiftForFields, timeForField, timesFromFields } from '../src/data';
+import { calendarSyncFromSaved, getStoreColorClass, getStoreWageBand, normalizeStoreConfigs, shiftFormProblem, shiftForFields, timeForField, timesFromFields } from '../src/data';
 import { readFileSync } from 'node:fs';
 
 test('1.1.x on/off switches become the three income alerts, keeping which were on', () => {
@@ -194,4 +194,10 @@ test('a store saved without wage bands keeps its own rates', () => {
     assert.equal(store.baseWage, 1600);
     // Nothing saved at all still starts on the defaults.
     assert.equal(normalizeStoreConfigs([{ id: 'y', name: 'Store Y' } as never])[0].baseWage, 1200);
+});
+
+test('stores saved with a colour that no longer exists each get one of their own', () => {
+    const store = (id: string, colorClass: string) => ({ ...normalizeStoreConfigs()[0], id, name: id, aliases: [id], colorClass });
+    const settings = { storeConfigs: [store('a', 'store-old1'), store('b', 'store-old2'), store('c', 'store-0')] } as unknown as Parameters<typeof getStoreColorClass>[0];
+    assert.deepEqual(['a', 'b', 'c'].map(name => getStoreColorClass(settings, name)), ['store-1', 'store-2', 'store-0']);
 });
