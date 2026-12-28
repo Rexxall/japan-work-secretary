@@ -190,7 +190,7 @@ npm run build
 npm test      # 28-hour windows, vacations, wages, calendar sync planning, pay notes, .ics, AI replies, migration
 ```
 
-`styles.css` is generated: edit `styles/plugin.css` and run `npm run styles`.
+`styles.css` is generated: edit `src/styles/plugin.css` and run `npm run styles`.
 
 **1.9.1–1.9.2:** *Report a problem* and *Suggest a feature* at the end of settings; modals keep readable text in dark themes; the interface styles 1.9.1 dropped are back.
 
@@ -206,4 +206,4 @@ npm test      # 28-hour windows, vacations, wages, calendar sync planning, pay n
 
 </details>
 
-Issues: [Open an issue](https://github.com/Rexxall/japan-work-secretary/issues/new/choose). Build and maintenance: [CONTRIBUTING.md](CONTRIBUTING.md). MIT licence.
+Issues: [Open an issue](https://github.com/Rexxall/japan-work-secretary/issues/new/choose). Build and maintenance: [CONTRIBUTING.md](.github/CONTRIBUTING.md). MIT licence.

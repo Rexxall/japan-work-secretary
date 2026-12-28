@@ -190,7 +190,7 @@ npm run build
 npm test      # 連続 7 日間、長期休業、給与、同期計画、給与ノート、.ics、AI 応答、移行
 ```
 
-`styles.css` は自動生成されます。`styles/plugin.css` を編集して `npm run styles` を実行します。
+`styles.css` は自動生成されます。`src/styles/plugin.css` を編集して `npm run styles` を実行します。
 
 **1.9.1〜1.9.2：** 設定の最後に *Report a problem* と *Suggest a feature* を追加しました。ダークテーマでもモーダルの文字が読めるようにし、1.9.1 で抜けていた画面のスタイルを戻しました。
 
@@ -206,4 +206,4 @@ npm test      # 連続 7 日間、長期休業、給与、同期計画、給与�
 
 </details>
 
-不具合は [Issue](https://github.com/Rexxall/japan-work-secretary/issues/new/choose) で報告できます。ビルドと保守は [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。MIT ライセンスです。
+不具合は [Issue](https://github.com/Rexxall/japan-work-secretary/issues/new/choose) で報告できます。ビルドと保守は [CONTRIBUTING.md](.github/CONTRIBUTING.md) を参照してください。MIT ライセンスです。

@@ -192,7 +192,7 @@ npm run build
 npm test      # 连续 7 天、长假、工资、日历同步计划、工资笔记、.ics、AI 回复、迁移
 ```
 
-`styles.css` 由脚本生成：修改 `styles/plugin.css` 后运行 `npm run styles`。
+`styles.css` 由脚本生成：修改 `src/styles/plugin.css` 后运行 `npm run styles`。
 
 **1.9.1–1.9.2：** 设置最下面加了“报告问题”和“功能建议”；深色主题下弹窗文字保持清楚；1.9.1 丢掉的界面样式已经恢复。
 
@@ -208,4 +208,4 @@ npm test      # 连续 7 天、长假、工资、日历同步计划、工资笔�
 
 </details>
 
-问题：[提交问题](https://github.com/Rexxall/japan-work-secretary/issues/new/choose)。构建和维护：[CONTRIBUTING.md](CONTRIBUTING.md)。MIT 许可。
+问题：[提交问题](https://github.com/Rexxall/japan-work-secretary/issues/new/choose)。构建和维护：[CONTRIBUTING.md](.github/CONTRIBUTING.md)。MIT 许可。

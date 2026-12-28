@@ -4,11 +4,11 @@
 	"description": "Track part-time shifts in Japan: wages by time band, the 28-hour weekly limit for student visas, and sync to Apple Calendar.",
 	"main": "main.js",
 	"scripts": {
-		"dev": "node esbuild.config.mjs",
-		"build": "node styles/build.mjs && tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
-		"styles": "node styles/build.mjs",
+		"dev": "node tools/build.mjs",
+		"build": "node src/styles/build.mjs && tsc -noEmit -skipLibCheck && node tools/build.mjs production",
+		"styles": "node src/styles/build.mjs",
 		"test": "node tests/run-tests.mjs",
-		"lint": "eslint --max-warnings 0 . && eslint --max-warnings 0 -c eslint.scorecard.config.mjs . && stylelint --max-warnings 0 \"styles/*.css\" styles.css"
+		"lint": "eslint --max-warnings 0 -c tools/eslint.config.mjs . && eslint --max-warnings 0 -c tools/eslint.scorecard.config.mjs . && stylelint --max-warnings 0 \"src/styles/*.css\" styles.css"
 	},
 	"keywords": [],
 	"author": "Rexxall",
@@ -35,5 +35,16 @@
 	},
 	"allowScripts": {
 		"esbuild": false
+	},
+	"stylelint": {
+		"rules": {
+			"declaration-no-important": true,
+			"property-disallowed-list": [
+				"all"
+			],
+			"selector-pseudo-class-disallowed-list": [
+				"has"
+			]
+		}
 	}
 }

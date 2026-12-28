@@ -245,7 +245,7 @@ test('the sheet keeps its own print class first and adds the note class from set
 });
 
 test('the sheet styles reach only the sheet and its dialog, so other notes and dialogs look the same', () => {
-    const css = readFileSync('styles/plugin.css', 'utf8');
+    const css = readFileSync('src/styles/plugin.css', 'utf8');
     const block = css.slice(css.indexOf('/* Hours at other workplaces'));
     const selectors = block.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]+(?=\{)/g) ?? [];
     for (const selector of selectors.map(s => s.trim()).filter(s => !s.startsWith('@media'))) {
@@ -337,7 +337,7 @@ test('a corrected sheet saved again updates the newest untouched numbered copy i
 });
 
 test('the printed table can never be wider than the page', () => {
-    const css = readFileSync('styles/plugin.css', 'utf8');
+    const css = readFileSync('src/styles/plugin.css', 'utf8');
     const print = css.slice(css.indexOf('@media print', css.indexOf('/* Hours at other workplaces')));
     assert.match(print, /\.print \.jws-hours-sheet table \{ width: 100%; table-layout: fixed; \}/);
     assert.match(print, /table th \{[^}]*white-space: normal; overflow-wrap: anywhere;/);
