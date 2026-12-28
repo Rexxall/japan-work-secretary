@@ -601,7 +601,7 @@
 .japan-work-dashboard .jws-peak-used { font: var(--ap-callout); color: var(--ap-label-2); }
 .japan-work-dashboard .jws-peak-card .ap-meter.is-good .ap-meter-fill { background: color-mix(in srgb, var(--ap-good) 60%, var(--ap-page)); }
 .japan-work-dashboard .jws-peak-card .jws-day-bars { height: 52px; }
-.japan-work-dashboard .jws-peak-card .jws-day-bar-fill:not(.is-empty) { background: color-mix(in srgb, var(--ap-label) 26%, transparent); }
+.japan-work-dashboard .jws-peak-card .jws-day-bar-fill:not(.is-empty) { background: color-mix(in srgb, var(--jws-tone, var(--ap-accent)) 50%, var(--ap-page)); }
 
 /* From 85 % of the 28 hours on, this card outranks the month's figures: tinted, with a larger number in the warning colour. */
 .japan-work-dashboard .jws-peak-card.is-warn { --jws-tone: var(--ap-warn); }
