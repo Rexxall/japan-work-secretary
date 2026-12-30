@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.12.0
 
+- **The overview starts with hours, pay and hours left**, in larger figures that grow with the sidebar. Stores saved by early versions each get a colour of their own again instead of grey.
+- **Several devices keep one set of shifts.** What each device added, changed or deleted is merged when `data.json` syncs, also when the file arrives late. Update the plugin on every device.
+- A data file that cannot be read is never overwritten, and Calendar is left alone until it can be read.
+- Calendar sync leaves your personal events, custom titles and notes alone. An event with notes is no longer deleted with its shift; you are told which one. When the day of a weekly shift changes, its event moves and keeps the notes.
+- Calendar dates near the end of a month are set correctly, and old events of a changed weekly shift are cleared.
+- The roster review stays open while Calendar syncs, and a row whose times cannot be read cannot be ticked.
+- A sample shift moved to a real store is a real shift: it syncs, and *Remove samples* leaves it.
 - Recommended models are up to date: Claude Sonnet 5.6, Claude Opus 5.6 and GPT-6.2 Sol. When a service lists a newer version of a recommended model, that one is recommended instead. A model you already chose stays as it is.
 
 ## 1.11.1
